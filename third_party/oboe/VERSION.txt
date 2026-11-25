@@ -1,0 +1,1 @@
+Oboe 1.11.0 (google/oboe tag 1.11.0, commit b115f47593969fd67a21e9f63640ffef749b5067): include/, src/, CMakeLists.txt, LICENSE only.

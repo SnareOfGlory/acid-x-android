@@ -1,0 +1,11 @@
+# build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+desktop/build/
+desktop/prof/
+*.apk
+*.wav
+__pycache__/
