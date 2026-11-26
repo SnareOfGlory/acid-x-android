@@ -22,6 +22,7 @@ async def main():
         page.on('console', lambda m: cons.append(m.text[:200]) if m.type in ('error', 'warning') else None)
         SRm = int(os.environ.get('SR', '48000'))
         await page.add_init_script(script=f'window.__mockSR={SRm};')
+        if os.environ.get('RANDCONST'): await page.add_init_script(script='Math.random=()=>0.5;')
         await page.add_init_script(path=ROOT + '/tests/mock_bridge.js')
         await page.add_init_script(path=ROOT + '/web/shim.js')
         await page.goto('file://' + html); await page.wait_for_timeout(900)

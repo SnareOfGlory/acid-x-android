@@ -1,0 +1,1 @@
+QuickJS-ng v0.18.0 (github.com/quickjs-ng/quickjs, commit e74f897174b5326485a8365bba3a842797cbef5b): engine sources only, MIT (see LICENSE).

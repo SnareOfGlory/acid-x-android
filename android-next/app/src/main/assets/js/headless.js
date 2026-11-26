@@ -1,0 +1,89 @@
+/* ACID-X Native: boots the app's logic without its page and gives the native screens one object to talk to:
+ * NATIVE.* (read what to draw, call what a button does, collect toasts and redraw hints). Runs after prelude.js,
+ * shim.js and the app script, in the embedded engine on the control thread. */
+(function () {
+  'use strict';
+  const G = globalThis, ev = (0, eval);
+  const EV = [];
+  const emit = (type, data) => { EV.push(Object.assign({ type }, data || {})); if (EV.length > 300) EV.splice(0, EV.length - 300); };
+  // The page's drawing code has nothing to draw on here: the screens redraw from state when told something changed.
+  for (const n of ['refreshUI', 'renderSequencerGrid', 'renderPatternBank', 'updateGridUI', 'renderKickBanks', 'renderChainReadout', 'renderSongTotals',
+    'renderMuteButtons', 'renderPianoRoll', 'renderPresetList', 'syncDirectControls', 'syncEngineUI', 'syncFadersFromState', 'syncMuteButtons',
+    'midiUiSync', 'midiSheetSync', 'jamBarSync', 'pfSync', 'trkSync', 'conSync', 'tbSync', 'syncVocalUI', 'initTooltips', 'uiUpgrade', 'homeBoot'])
+    if (typeof G[n] === 'function') G[n] = function () { emit('dirty', { what: n }); };
+  G.toast = (msg, ms) => emit('toast', { text: String(msg), ms: ms || 2200 });
+  G.status = msg => emit('status', { text: String(msg) });
+  G.reportError = e => { console.error(e); emit('error', { text: String((e && e.message) || e) }); };
+  const val = name => { try { return ev(name); } catch (e) { return undefined; } };
+
+  G.NATIVE = {
+    ready: false,
+    /* toasts, status lines, errors and redraw hints since the last call */
+    events() { return EV.splice(0); },
+    /* what the JAM screen draws */
+    jam() {
+      const S = APP.state, r = APP.runtime, p = S.patterns[S.currentPattern], T = val('TRACKS') || [];
+      const mutes = (typeof computeEffectiveMutes === 'function') ? computeEffectiveMutes() : {};
+      return {
+        bpm: S.bpm, playing: !!r.isPlaying, pattern: S.currentPattern, names: S.patternNames, stepCount: p.stepCount, reso: p.reso || 1,
+        swing: S.params.clock.swing, tracks: T, lanes: Object.fromEntries(T.map(t => [t, p[t]])), mutes, solos: S.solos || {}, muteSet: S.mutes || {},
+        drm: S.params.drm, syn: S.params.syn, syn2: S.params.syn2, fx: S.params.fx, models: G.ACID_DRUM_MODELS, chain: S.chain,
+        canUndo: (r.history?.undo?.length || 0) > 1, canRedo: (r.history?.redo?.length || 0) > 0
+      };
+    },
+    /* the step that is sounding now (the page's own UI queue, consumed against the audio clock) */
+    playhead() {
+      const r = APP.runtime, q = r.uiq, now = engine.ctx ? engine.ctx.currentTime : 0;
+      let last = null;
+      while (q && q.length && q[0].time <= now) last = q.shift();
+      if (last) r.__ph = last;
+      return r.isPlaying ? (r.__ph || null) : null;
+    },
+    state() { return APP.state; },
+    /* calls any of the app's own functions by name, exactly as its buttons do */
+    call(name, ...args) {
+      const f = val(name);
+      if (typeof f !== 'function') throw new Error('no function ' + name);
+      const out = f(...args);
+      if (out && typeof out.then === 'function') out.catch(e => G.reportError(e));
+      return null;
+    },
+    /* pattern bank: which lanes have steps in each pattern */
+    bank() { const T = val('TRACKS') || []; return APP.state.patterns.slice(0, 8).map(p => T.map(t => p[t].some(s => s.on && !s.rest))); },
+    /* 303 step labels (note names) for the two TB lanes */
+    labels() { const p = APP.state.patterns[APP.state.currentPattern]; return Object.fromEntries(['bass', 'acid2'].map(t => [t, p[t].map(s => (s.on && !s.rest ? noteName(s.n) : ''))])); },
+    /* a short tap on a step, as the grid does it */
+    tap(track, idx) {
+      const s = APP.state.patterns[APP.state.currentPattern][track]?.[idx];
+      if (!s) return;
+      selectStepForEdit(track, idx);
+      s.on = !s.on; s.rest = false;
+      commit(false);
+    },
+    /* a pattern bank button */
+    patternTap(i) {
+      if (APP.runtime.isPlaying && APP.runtime.mode === 'jam') { APP.runtime.pendingPattern = i; G.toast('P' + (i + 1) + ' QUEUED FOR NEXT BAR'); }
+      else { APP.state.currentPattern = i; APP.state.chain = [i]; APP.state.chainIndex = 0; }
+      commit(false);
+    },
+    pending() { return APP.runtime.pendingPattern; },
+    setBpm(v) { setBpm(v); },
+    mute(t) { dockMS('mutes', t); },
+    solo(t) { dockMS('solos', t); },
+    /* the lane's knobs, as its knob strip shows them */
+    knobs(t) { const S = trkSpecs(t); return [...S.main, ...S.extra].map(k => { const v = k.get(); return { label: k.label, min: k.min, max: k.max, def: k.def, value: v, text: k.fmt ? k.fmt(v) : String(Math.round(v)) }; }); },
+    setKnob(t, i, v) { const S = trkSpecs(t), k = [...S.main, ...S.extra][i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
+    knobDone() { commit(false); },
+    async play() { if (!APP.runtime.isPlaying) await startTransport(); },
+    stop() { if (APP.runtime.isPlaying) stopTransport(); },
+    toggle() { return APP.runtime.isPlaying ? stopTransport() : startTransport().catch(e => G.reportError(e)); }
+  };
+
+  G.NATIVE_BOOT = (async () => {
+    await loadState();
+    pushHistory();
+    try { if (G.__acidNative && G.__acidNative.patchEngine) G.__acidNative.patchEngine(engine); } catch (e) { console.error(e); }
+    G.NATIVE.ready = true;
+    emit('ready');
+  })().catch(e => { console.error(e); emit('error', { text: 'boot: ' + ((e && e.message) || e) }); });
+})();

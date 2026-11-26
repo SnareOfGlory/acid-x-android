@@ -3,6 +3,7 @@ name: Build ACID-X APK
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
 
 permissions:
@@ -23,25 +24,33 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Page with the native-audio shim
-        run: python3 tools/build_web.py
+      - name: Page with the native-audio shim, and the native app's scripts
+        run: |
+          python3 tools/build_web.py
+          python3 tools/build_native_js.py
 
       - name: Build release APK
         working-directory: android
         run: gradle --no-daemon --stacktrace assembleRelease
 
-      - name: Name the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk "ACID-X-${{ github.run_number }}.apk"
+      - name: Build ACID-X N (native screens)
+        working-directory: android-next
+        run: gradle --no-daemon --stacktrace assembleRelease
+
+      - name: Name the APKs
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "ACID-X-${{ github.run_number }}.apk"
+          cp android-next/app/build/outputs/apk/release/app-release.apk "ACID-X-N-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ACID-X-${{ github.run_number }}
-          path: ACID-X-${{ github.run_number }}.apk
+          path: ACID-X-*${{ github.run_number }}.apk
 
       - name: Publish as a release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" "ACID-X-${{ github.run_number }}.apk" \
+          gh release create "build-${{ github.run_number }}" "ACID-X-${{ github.run_number }}.apk" "ACID-X-N-${{ github.run_number }}.apk" \
             --title "ACID-X Android build ${{ github.run_number }}" \
             --notes "Commit ${{ github.sha }}" --latest

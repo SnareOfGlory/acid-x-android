@@ -1,0 +1,8 @@
+# QuickJS-ng, engine only (no libc / os modules)
+add_library(quickjs STATIC dtoa.c libregexp.c libunicode.c quickjs.c)
+target_include_directories(quickjs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(quickjs PRIVATE _GNU_SOURCE QUICKJS_NG_BUILD)
+target_compile_options(quickjs PRIVATE -O2 -w -funsigned-char)
+if(NOT WIN32)
+  target_link_libraries(quickjs PUBLIC m)
+endif()

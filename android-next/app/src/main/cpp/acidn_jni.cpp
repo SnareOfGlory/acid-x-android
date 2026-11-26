@@ -1,0 +1,295 @@
+// ACID-X N (native app): audio output (Oboe), the control thread that runs the app's logic (QuickJS + app script),
+// and the JNI calls the native screens use. Threads:
+//   audio   — Oboe callback, renders the engine in 128-frame quanta
+//   control — owns the JavaScript engine: sequencer timers, every state change, every engine command
+//   UI      — Java; asks the control thread for what to draw (query) and tells it what was touched (post)
+#include <android/log.h>
+#include <jni.h>
+#include <sys/resource.h>
+#include <unistd.h>
+
+#include <cstring>  // before Oboe
+#include <oboe/Oboe.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <dirent.h>
+#include <fstream>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "jshost.h"
+#include "wan.h"
+
+namespace wan { std::string analyserData(Node* n, int kind); }
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "ACIDXN", __VA_ARGS__)
+
+namespace {
+
+JavaVM* gVm = nullptr;
+jclass gCore = nullptr;
+jmethodID gSaveFile = nullptr;
+std::mutex gAudioMu;
+
+// ------------------------------------------------------------------------------------------------ audio
+class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErrorCallback {
+ public:
+  std::shared_ptr<oboe::AudioStream> stream;
+  std::unique_ptr<oboe::LatencyTuner> tuner;
+  std::atomic<wan::Engine*> engine{nullptr};
+  std::atomic<bool> wantRunning{false}, foreground{true};
+  int32_t sampleRate = 0;
+  float L[wan::Q], R[wan::Q];
+  int pos = wan::Q;
+
+  oboe::DataCallbackResult onAudioReady(oboe::AudioStream*, void* data, int32_t n) override {
+    float* out = static_cast<float*>(data);
+    wan::Engine* e = engine.load(std::memory_order_acquire);
+    if (!e) { std::memset(out, 0, sizeof(float) * 2 * n); return oboe::DataCallbackResult::Continue; }
+    if (tuner) tuner->tune();
+    for (int i = 0; i < n; i++) {
+      if (pos == wan::Q) { e->renderQuantum(L, R); pos = 0; }
+      out[2 * i] = L[pos]; out[2 * i + 1] = R[pos]; pos++;
+    }
+    return oboe::DataCallbackResult::Continue;
+  }
+  void onErrorAfterClose(oboe::AudioStream*, oboe::Result err) override {
+    LOG("stream closed: %s, reopening", oboe::convertToText(err));
+    std::thread([this] { std::lock_guard<std::mutex> g(gAudioMu); openStream(); if (wantRunning && foreground) startStream(); }).detach();
+  }
+  bool openStream() {
+    oboe::AudioStreamBuilder b;
+    b.setDirection(oboe::Direction::Output)->setPerformanceMode(oboe::PerformanceMode::LowLatency)->setSharingMode(oboe::SharingMode::Exclusive)
+        ->setFormat(oboe::AudioFormat::Float)->setChannelCount(oboe::ChannelCount::Stereo)->setUsage(oboe::Usage::Media)
+        ->setContentType(oboe::ContentType::Music)->setFormatConversionAllowed(true)->setChannelConversionAllowed(true)
+        ->setDataCallback(this)->setErrorCallback(this);
+    if (sampleRate > 0) b.setSampleRate(sampleRate)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium);
+    std::shared_ptr<oboe::AudioStream> s;
+    oboe::Result r = b.openStream(s);
+    if (r != oboe::Result::OK) { b.setSharingMode(oboe::SharingMode::Shared); r = b.openStream(s); }
+    if (r != oboe::Result::OK) { LOG("open failed: %s", oboe::convertToText(r)); stream.reset(); tuner.reset(); return false; }
+    tuner.reset();
+    stream = s;
+    if (sampleRate == 0) sampleRate = s->getSampleRate();
+    s->setBufferSizeInFrames(s->getFramesPerBurst() * 2);
+    tuner = std::make_unique<oboe::LatencyTuner>(*s);
+    s->setPerformanceHintEnabled(true);
+    LOG("stream rate %d burst %d buffer %d", s->getSampleRate(), s->getFramesPerBurst(), s->getBufferSizeInFrames());
+    return true;
+  }
+  void startStream() { if (stream) stream->requestStart(); }
+  void stopStream() { if (stream) stream->stop(); }
+  bool running() { return stream && stream->getState() == oboe::StreamState::Started; }
+  void resetEngine() {
+    bool was = running();
+    stopStream();
+    delete engine.exchange(nullptr);
+    pos = wan::Q;
+    engine.store(new wan::Engine((float)sampleRate), std::memory_order_release);
+    if (was) startStream();
+  }
+  double latencySeconds() {
+    if (!stream) return 0.02;
+    auto l = stream->calculateLatencyMillis();
+    if (l && l.value() > 0) return l.value() / 1000.0;
+    return (double)stream->getBufferSizeInFrames() / std::max(1, sampleRate) + 0.005;
+  }
+  std::string infoJson() {
+    wan::Engine* e = engine.load();
+    char b[256];
+    std::snprintf(b, sizeof b, "{\"sr\":%d,\"base\":%.6f,\"out\":%.6f,\"running\":%s,\"t\":%.9f}", sampleRate, wan::Q / (double)std::max(1, sampleRate),
+                  latencySeconds(), wantRunning ? "true" : "false", e ? e->frame / (double)e->sr : 0.0);
+    return b;
+  }
+};
+Audio gAudio;
+
+// ------------------------------------------------------------------------------------------------ control thread
+std::string hexKey(const std::string& k) { static const char* H = "0123456789abcdef"; std::string o; for (unsigned char c : k) { o += H[c >> 4]; o += H[c & 15]; } return o; }
+std::string unhex(const std::string& h) { std::string o; for (size_t i = 0; i + 1 < h.size(); i += 2) o += (char)std::stoi(h.substr(i, 2), nullptr, 16); return o; }
+
+class Control;
+Control* gCtl = nullptr;
+
+class DeviceBridge : public acid::Bridge {
+ public:
+  std::string dir;  // <files>/store
+  std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+  std::function<void()> onWake;
+  std::string open(const std::string&) override {
+    std::lock_guard<std::mutex> g(gAudioMu);
+    if (!gAudio.stream) gAudio.openStream();
+    if (gAudio.sampleRate == 0) gAudio.sampleRate = 48000;
+    gAudio.resetEngine();
+    gAudio.wantRunning = true;
+    if (gAudio.foreground && !gAudio.running()) gAudio.startStream();
+    return gAudio.infoJson();
+  }
+  std::string cmd(const std::string& j) override {
+    wan::Engine* e = gAudio.engine.load();
+    if (!e) return "{}";
+    if (gAudio.stream) { auto x = gAudio.stream->getXRunCount(); if (x) e->underruns = x.value(); }
+    return e->handle(j.data(), j.size(), e->frame / (double)e->sr);
+  }
+  std::string info() override { return gAudio.infoJson(); }
+  void resume() override { std::lock_guard<std::mutex> g(gAudioMu); gAudio.wantRunning = true; if (!gAudio.stream) gAudio.openStream(); if (gAudio.foreground && !gAudio.running()) gAudio.startStream(); }
+  void suspend() override { std::lock_guard<std::mutex> g(gAudioMu); gAudio.wantRunning = false; gAudio.stopStream(); }
+  std::string analyser(int id, int kind) override {
+    wan::Engine* e = gAudio.engine.load();
+    if (!e) return "";
+    auto it = e->nodes.find(id);
+    return it == e->nodes.end() ? "" : wan::analyserData(it->second, kind);
+  }
+  std::string recWav(int id) override { wan::Engine* e = gAudio.engine.load(); return e ? e->recordingWav(id) : ""; }
+  bool saveFile(const std::string& name, const std::string& mime, const std::string& b64) override {
+    JNIEnv* env = nullptr;
+    if (!gVm || gVm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK || !gCore) return false;
+    jstring a = env->NewStringUTF(name.c_str()), b = env->NewStringUTF(mime.c_str()), c = env->NewStringUTF(b64.c_str());
+    jboolean ok = env->CallStaticBooleanMethod(gCore, gSaveFile, a, b, c);
+    env->DeleteLocalRef(a); env->DeleteLocalRef(b); env->DeleteLocalRef(c);
+    return ok;
+  }
+  double nowMs() override { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+  void wake() override { if (onWake) onWake(); }
+  void log(int lv, const std::string& m) override { __android_log_print(lv == 2 ? ANDROID_LOG_ERROR : lv == 1 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "ACIDXN-JS", "%s", m.c_str()); }
+  bool storeGet(const std::string& k, std::string& v) override {
+    std::ifstream f(dir + "/" + hexKey(k), std::ios::binary);
+    if (!f) return false;
+    std::stringstream s; s << f.rdbuf(); v = s.str(); return true;
+  }
+  void storeSet(const std::string& k, const std::string& v) override {
+    std::string p = dir + "/" + hexKey(k), tmp = p + ".tmp";
+    { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f << v; }
+    std::rename(tmp.c_str(), p.c_str());
+  }
+  void storeRemove(const std::string& k) override { std::remove((dir + "/" + hexKey(k)).c_str()); }
+  std::string storeKeysJson() override {
+    std::string out = "[";
+    if (DIR* d = opendir(dir.c_str())) {
+      while (dirent* e = readdir(d)) {
+        std::string n = e->d_name;
+        if (n == "." || n == ".." || n.find(".tmp") != std::string::npos) continue;
+        std::string k = unhex(n), esc;
+        for (char c : k) { if (c == '"' || c == '\\') esc += '\\'; esc += c; }
+        if (out.size() > 1) out += ",";
+        out += "\"" + esc + "\"";
+      }
+      closedir(d);
+    }
+    return out + "]";
+  }
+};
+
+class Control {
+ public:
+  DeviceBridge bridge;
+  std::unique_ptr<acid::JsHost> js;
+  std::thread th;
+  std::mutex m;
+  std::condition_variable cv;
+  std::deque<std::function<void()>> q;
+  bool wakeFlag = false;
+  std::atomic<bool> ready{false};
+  std::vector<std::pair<std::string, std::string>> scripts;
+
+  void start() {
+    bridge.onWake = [this] { std::lock_guard<std::mutex> g(m); wakeFlag = true; cv.notify_one(); };
+    th = std::thread([this] { loop(); });
+  }
+  void post(std::function<void()> f) { { std::lock_guard<std::mutex> g(m); q.push_back(std::move(f)); } cv.notify_one(); }
+  std::string query(const std::string& expr, int timeoutMs) {
+    if (!ready) return "null";
+    auto p = std::make_shared<std::promise<std::string>>();
+    auto fut = p->get_future();
+    post([this, expr, p] { p->set_value(js->call(expr)); });
+    if (fut.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::ready) return "null";
+    return fut.get();
+  }
+  void loop() {
+    JNIEnv* env = nullptr;
+#ifdef __ANDROID__
+    gVm->AttachCurrentThread(&env, nullptr);
+#else
+    gVm->AttachCurrentThread((void**)&env, nullptr);
+#endif
+    setpriority(PRIO_PROCESS, gettid(), -16);  // like Android's THREAD_PRIORITY_AUDIO; ignored if not allowed
+    js = std::make_unique<acid::JsHost>(&bridge);
+    for (auto& s : scripts) if (!js->eval(s.second, s.first)) LOG("script failed: %s", s.first.c_str());
+    scripts.clear();
+    ready = true;
+    double nextMs = 0;
+    for (;;) {
+      std::deque<std::function<void()>> work;
+      {
+        std::unique_lock<std::mutex> lk(m);
+        double wait = nextMs < 0 ? 50 : nextMs;
+        if (q.empty() && !wakeFlag) cv.wait_for(lk, std::chrono::microseconds((long)(wait * 1000)), [this] { return !q.empty() || wakeFlag; });
+        wakeFlag = false;
+        work.swap(q);
+      }
+      for (auto& f : work) f();
+      nextMs = js->runTimers();
+    }
+  }
+};
+
+std::string jstr(JNIEnv* env, jstring s) {
+  if (!s) return {};
+  const char* c = env->GetStringUTFChars(s, nullptr);
+  std::string r(c, env->GetStringUTFLength(s));
+  env->ReleaseStringUTFChars(s, c);
+  return r;
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void*) { gVm = vm; return JNI_VERSION_1_6; }
+
+// scripts: name0, src0, name1, src1, ... (prelude, shim, app, headless)
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_start(JNIEnv* env, jclass cls, jstring storeDir, jobjectArray scripts) {
+  if (gCtl) return;
+  gCore = (jclass)env->NewGlobalRef(cls);
+  gSaveFile = env->GetStaticMethodID(gCore, "saveFile", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
+  gCtl = new Control();
+  gCtl->bridge.dir = jstr(env, storeDir);
+  int n = env->GetArrayLength(scripts);
+  for (int i = 0; i + 1 < n; i += 2) {
+    auto a = (jstring)env->GetObjectArrayElement(scripts, i), b = (jstring)env->GetObjectArrayElement(scripts, i + 1);
+    gCtl->scripts.emplace_back(jstr(env, a), jstr(env, b));
+    env->DeleteLocalRef(a); env->DeleteLocalRef(b);
+  }
+  gCtl->start();
+}
+
+JNIEXPORT jstring JNICALL Java_com_snareofglory_acidx_next_Core_query(JNIEnv* env, jclass, jstring expr, jint timeoutMs) {
+  if (!gCtl) return env->NewStringUTF("null");
+  return env->NewStringUTF(gCtl->query(jstr(env, expr), timeoutMs).c_str());
+}
+
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_post(JNIEnv* env, jclass, jstring expr) {
+  if (!gCtl || !gCtl->ready) return;
+  std::string e = jstr(env, expr);
+  gCtl->post([e] { gCtl->js->call(e); });
+}
+
+JNIEXPORT jboolean JNICALL Java_com_snareofglory_acidx_next_Core_ready(JNIEnv*, jclass) { return gCtl && gCtl->ready; }
+
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setForeground(JNIEnv*, jclass, jboolean fg) {
+  std::lock_guard<std::mutex> g(gAudioMu);
+  gAudio.foreground = fg;
+  if (!fg) gAudio.stopStream();
+  else if (gAudio.wantRunning) { if (!gAudio.stream) gAudio.openStream(); gAudio.startStream(); }
+}
+
+}  // extern "C"

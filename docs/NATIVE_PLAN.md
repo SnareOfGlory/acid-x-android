@@ -4,7 +4,15 @@ The phase-1 app (WebView screens + native engine) keeps shipping until the nativ
 The native app installs next to it under its own id (`com.snareofglory.acidx.next`, label "ACID-X N"), imports the
 phase-1 app's saved state, and replaces it only when every box below is ticked.
 
-## Architecture
+## Architecture (as built)
+The app's own logic is not rewritten: its whole script runs in an embedded JavaScript engine (QuickJS-ng,
+`third_party/quickjs`) on a native control thread, with `web/prelude.js` standing in for the browser (inert DOM,
+timers, storage) and `web/headless.js` giving the screens one object (NATIVE) to read state from and call the app's
+own functions through. The shim sends its engine commands straight to the native engine; Oboe plays it. The screens
+are native Java views (`android-next/`). Checked on desktop with `desktop/headless`: the core produces the same
+engine commands as the page does in Chrome (same events, values and relative times).
+
+## Architecture (original plan, kept for reference)
 - **C++ core** (`core/`), on top of the existing engine (`engine/`):
   - State model: patterns (6 lanes × 32 steps: on, note, accent, slide, tie, length, ratchet, condition, micro-offset,
     locks), params, mixer, kick bank, moments, song. JSON identical to the phase-1 state, so import is a copy.

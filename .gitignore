@@ -9,3 +9,8 @@ desktop/prof/
 *.apk
 *.wav
 __pycache__/
+android-next/.gradle/
+android-next/build/
+android-next/app/build/
+android-next/app/.cxx/
+android-next/local.properties
