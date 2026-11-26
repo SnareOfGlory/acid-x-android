@@ -81,8 +81,15 @@ int main(int argc, char** argv) {
   double nextTimer = 0;
   long quanta = (long)(secs * br.sr / 128);
   float l[128], r[128];
+  double stopAt = std::getenv("STOPAT") ? std::atof(std::getenv("STOPAT")) : -1;
+  std::vector<std::pair<double, std::string>> at;  // AT="sec:expr|sec:expr" — expressions run at those times
+  if (const char* a = std::getenv("AT")) { std::string all = a; size_t p = 0;
+    while (p < all.size()) { size_t e = all.find('|', p); if (e == std::string::npos) e = all.size(); std::string it = all.substr(p, e - p); size_t c = it.find(':');
+      if (c != std::string::npos) at.emplace_back(std::atof(it.substr(0, c).c_str()), it.substr(c + 1)); p = e + 1; } }
   for (long q = 0; q < quanta; q++) {
     br.vtMs += qms;
+    if (stopAt > 0 && br.vtMs >= stopAt * 1000 && br.vtMs - qms < stopAt * 1000) js.call("NATIVE.stop()");
+    for (auto& a : at) if (br.vtMs >= a.first * 1000 && br.vtMs - qms < a.first * 1000) std::fprintf(stderr, "@%.2f %s -> %.300s\n", a.first, a.second.c_str(), js.call(a.second).c_str());
     if (br.vtMs >= nextTimer) { double n = js.runTimers(); nextTimer = n < 0 ? br.vtMs + 1000 : br.vtMs + n; }
     if (br.E && br.running) br.E->renderQuantum(l, r); else { std::fill(l, l + 128, 0.f); std::fill(r, r + 128, 0.f); }
     L.insert(L.end(), l, l + 128); R.insert(R.end(), r, r + 128);

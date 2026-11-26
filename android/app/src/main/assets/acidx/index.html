@@ -2462,7 +2462,7 @@ globalThis.acidDrumModelHit=function(X){
     syn:{cutoff:50,res:80,env:70,decay:40,accent:50,drive:20,wave:'sawtooth',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     syn2:{cutoff:58,res:72,env:62,decay:30,accent:60,drive:30,wave:'square',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     drm:{kick:{tune:30,decay:50,tone:70,punch:60,trans:50,model:'classic'},snare:{snap:70,tone:70,model:'classic'},hat:{decay:20,tone:70,model:'classic'},clap:{decay:40,tone:70,model:'classic'}},
-    fx:{delay:0,verb:0,vol:70},deck:{vol:80,speed:100,lo:0,hi:0},clock:{swing:0},scale:{root:0,mode:'chromatic',lock:false},
+    fx:{delay:0,verb:0,vol:70,rave:35,fb:50,size:50,glue:35},deck:{vol:80,speed:100,lo:0,hi:0},clock:{swing:0},scale:{root:0,mode:'chromatic',lock:false},
     engine:{euclid:Object.fromEntries(TRACKS.map(t=>[t,{p:0,s:16}])),poly:Object.fromEntries(TRACKS.map(t=>[t,null])),arp:{active:false,mode:'up',rate:2,octs:2,gate:50}}
   };
   function cleanParams(raw){
@@ -3381,7 +3381,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       // TRACE TB2-PARITY-01: TB 2 gets its own chorus + bitcrush chain (same design, its own settings) before its kick duck.
       {const c={dry:gain(1),wet:gain(0),mix:gain(1),d1:ctx.createDelay(.05),d2:ctx.createDelay(.05),l1:ctx.createOscillator(),l2:ctx.createOscillator(),g1:gain(.003),g2:gain(.0025),crDry:gain(1),crWet:gain(0),crOut:gain(1)};
         c.d1.delayTime.value=.009;c.d2.delayTime.value=.012;c.l1.frequency.value=.7;c.l2.frequency.value=1.05;c.l1.connect(c.g1);c.l2.connect(c.g2);c.g1.connect(c.d1.delayTime);c.g2.connect(c.d2.delayTime);c.l1.start();c.l2.start();
-        n.bus2.connect(c.dry);n.bus2.connect(c.d1);n.bus2.connect(c.d2);c.d1.connect(c.wet);c.d2.connect(c.wet);c.dry.connect(c.mix);c.wet.connect(c.mix);c.mix.connect(c.crDry);c.crDry.connect(c.crOut);c.crOut.connect(n.duck2);n.ch2=c;}
+        n.bus2.connect(c.dry);n.bus2.connect(c.d1);n.bus2.connect(c.d2);c.d1.connect(c.wet);c.d2.connect(c.wet);c.dry.connect(c.mix);c.wet.connect(c.mix);c.mix.connect(c.crDry);c.crDry.connect(c.crOut);n.dist2=ctx.createWaveShaper();n.dist2.oversample='2x';c.crOut.connect(n.dist2);n.dist2.connect(n.duck2);n.ch2=c;}
       // TRACE MIXER-01: channel strips. Neutral settings pass audio through unchanged (the strip folds to mono before the panner, sqrt2 make-up keeps centre = original level; the 303 bus is L=R).
       const mkStrip=dest=>{const s={filt:filter('lowpass',20000,.75),filtOn:false,input:gain(1),low:filter('lowshelf',200),high:filter('highshelf',2500),dry:gain(1),shaper:ctx.createWaveShaper(),wet:gain(0),sum:gain(1),comp:gain(1),pan:ctx.createStereoPanner?ctx.createStereoPanner():null};
         s.low.gain.value=0;s.high.gain.value=0;s.shaper.oversample='2x';s.input.connect(s.low);s.low.connect(s.high);s.high.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
@@ -3391,14 +3391,14 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       n.drumComp=ctx.createDynamicsCompressor();Object.assign(n.drumComp.threshold,{value:-15});n.drumComp.knee.value=6;n.drumComp.ratio.value=4;n.drumComp.attack.value=.005;n.drumComp.release.value=.12;
       n.drumSat=ctx.createWaveShaper();n.drumSat.curve=makeDistortionCurve(8);/* TRACE MUD-01: softer drum-bus glue (was 14: +7 dB on every tail, hard odd harmonics) */n.drumSat.oversample='none';/* TRACE LATENCY-02: was 2x = 2.9 ms on every drum hit */n.drumPad=gain(.85);n.busDrum.connect(n.drumGate);n.drumGate.connect(n.drumComp);n.drumComp.connect(n.drumSat);n.drumSat.connect(n.drumPad);n.drumPad.connect(n.master);
       n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',280,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.delay.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);n.delayFeedback.connect(n.delay);n.sendDelay.connect(n.delay);n.delay.connect(n.delayReturnHPF);n.delayReturnHPF.connect(n.master);
-      n.reverb=ctx.createConvolver();n.reverb.buffer=this.generateImpulseResponse(2);n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
+      n.reverb=ctx.createConvolver();n.reverb.buffer=this.raveIR(this.getState().params.fx.size??50);this._irSize=this.getState().params.fx.size??50;n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
       n.trackVerbIn=filter('highpass',320,-3);n.trackVerbIn.connect(n.reverb);
       for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.sum.connect(s.echo);s.sum.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);}
-      n.reverb.connect(n.master);n.bassStrip.sum.connect(n.sendDelay);n.bassStrip.sum.connect(n.sendReverb);n.strip2.sum.connect(n.sendDelay);n.strip2.sum.connect(n.sendReverb);/* TRACE MUD-01: the whole drum bus (kick included) no longer feeds the reverb; per-drum SPACE sends still do. */
+      n.verbDuck=gain(1);n.reverb.connect(n.verbDuck);n.verbDuck.connect(n.master);n.bassStrip.sum.connect(n.sendDelay);n.bassStrip.sum.connect(n.sendReverb);n.strip2.sum.connect(n.sendDelay);n.strip2.sum.connect(n.sendReverb);/* TRACE MUD-01: the whole drum bus (kick included) no longer feeds the reverb; per-drum SPACE sends still do. */
       n.deckGain=gain(.8);n.deckHP=filter('highpass',20);n.deckLP=filter('lowpass',Math.min(20000,ctx.sampleRate*.45));n.deckAnalyser=ctx.createAnalyser();n.deckAnalyser.fftSize=256;
       n.deckGain.connect(n.deckHP);n.deckHP.connect(n.deckLP);n.deckLP.connect(n.master);n.deckLP.connect(n.deckAnalyser);n.deckLP.connect(n.sendDelay);n.deckLP.connect(n.sendReverb);
-      n.masterHPF=filter('highpass',20);n.macroLowShelf=filter('lowshelf',60);n.macroHighShelf=filter('highshelf',3000);n.masterGate=gain(1);n.master.connect(n.masterHPF);n.masterHPF.connect(n.macroLowShelf);n.macroLowShelf.connect(n.macroHighShelf);n.pfLo=filter('lowshelf',250);n.pfLo.gain.value=0;n.pfHi=filter('highshelf',2500);n.pfHi.gain.value=0;n.pfFilt=filter('lowpass',20000,.75);n.pfStage={input:n.pfHi,low:n.masterGate,filt:n.pfFilt,filtOn:false};n.macroHighShelf.connect(n.pfLo);n.pfLo.connect(n.pfHi);n.pfHi.connect(n.masterGate);
+      n.masterHPF=filter('highpass',20);n.macroLowShelf=filter('lowshelf',60);n.macroHighShelf=filter('highshelf',3000);n.masterGate=gain(1);n.glue=ctx.createDynamicsCompressor();n.glue.threshold.value=0;n.glue.knee.value=6;n.glue.ratio.value=2.5;n.glue.attack.value=.012;n.glue.release.value=.2;n.glueOut=gain(1);n.master.connect(n.glue);n.glue.connect(n.glueOut);n.glueOut.connect(n.masterHPF);n.masterHPF.connect(n.macroLowShelf);n.macroLowShelf.connect(n.macroHighShelf);n.pfLo=filter('lowshelf',250);n.pfLo.gain.value=0;n.pfHi=filter('highshelf',2500);n.pfHi.gain.value=0;n.pfFilt=filter('lowpass',20000,.75);n.pfStage={input:n.pfHi,low:n.masterGate,filt:n.pfFilt,filtOn:false};n.macroHighShelf.connect(n.pfLo);n.pfLo.connect(n.pfHi);n.pfHi.connect(n.masterGate);
       n.limiter=ctx.createDynamicsCompressor();n.limiter.threshold.value=-4;n.limiter.knee.value=1;n.limiter.ratio.value=20;n.limiter.attack.value=.002;n.limiter.release.value=.14;
       n.safetyClip=ctx.createWaveShaper();const cap=new Float32Array(2048);for(let i=0;i<cap.length;i++)cap[i]=C.clamp(i*2/(cap.length-1)-1,-.98,.98);n.safetyClip.curve=cap;n.clipHard=cap;{const s=new Float32Array(4096);for(let i=0;i<s.length;i++){const x=i*2/(s.length-1)-1,a=Math.abs(x);s[i]=Math.sign(x)*(a<=.72?a:.72+.26*Math.tanh((a-.72)/.26));}n.clipSoft=s;}
       n.analyser=ctx.createAnalyser();n.analyser.fftSize=2048;n.spectrum=ctx.createAnalyser();n.spectrum.fftSize=512;
@@ -3419,7 +3419,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
         const zl=(instant,attackScale)=>{const w=new AudioWorkletNode(ctx,'acid-zldyn-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',processorOptions:{preDelay:0,instant,attackScale}});for(const k of ['threshold','knee','ratio','attack','release'])w[k]=w.parameters.get(k);return w;};
         const copy=(a,b)=>{for(const k of ['threshold','knee','ratio','attack','release'])b[k].value=a[k].value;};
         const dc=zl(false,.33);copy(n.drumComp,dc);n.drumGate.disconnect(n.drumComp);n.drumComp.disconnect();n.drumGate.connect(dc);dc.connect(n.drumSat);n.drumComp=dc;
-        const lim=zl(true,.1);copy(n.limiter,lim);lim.threshold.value+=0;n.limiter=lim;this.zeroLatency=true;
+        const lim=zl(true,.1);copy(n.limiter,lim);lim.threshold.value+=0;n.limiter=lim;{const gl=zl(false,.5);copy(n.glue,gl);n.master.disconnect(n.glue);n.glue.disconnect();n.master.connect(gl);gl.connect(n.glueOut);n.glue=gl;}this.zeroLatency=true;
       }catch(e){this.zeroLatency=false;}}
       this.applySound();
       // TRACE SOUND-02: six square oscillators rendered once into a buffer; each hat plays a slice of it.
@@ -3534,7 +3534,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     generateImpulseResponse(seconds){const ctx=this.ctx,len=Math.floor(ctx.sampleRate*seconds),buf=ctx.createBuffer(2,len,ctx.sampleRate),rng=C.seededRandom(87912);for(let c=0;c<2;c++){const a=buf.getChannelData(c);for(let i=Math.floor(ctx.sampleRate*.003);i<len;i++)a[i]=(rng()*2-1)*Math.pow(1-i/len,3.5)*.6;}return buf;}
     updateParams(time){if(!this.ctx||!this.nodes.masterVolume)return;const t=time??this.ctx.currentTime,p=this.getState().params,n=this.nodes;
       ramp(n.masterVolume.gain,t,p.fx.vol/100,.02);this.resolveFx(t);
-      n.dist.curve=null;const wet=(p.syn.crush||0)/100;ramp(n.crushWet.gain,t,wet,.02);ramp(n.crushDry.gain,t,1-wet,.02);if(n.crushNode){if(n.crushOn===undefined)n.crushOn=true;const want=wet>0;if(want&&!n.crushOn){try{n.chorusMix.connect(n.crushNode);}catch{}n.crushOn=true;}else if(!want&&n.crushOn){clearTimeout(this.crushT);this.crushT=setTimeout(()=>{if((this.getState().params.syn.crush||0)>0||!n.crushOn)return;try{n.chorusMix.disconnect(n.crushNode);}catch{}n.crushOn=false;},120);}}if(n.crushNode?.parameters)n.crushNode.parameters.get('bits').setValueAtTime(Math.max(2,16-wet*14),t);
+      this.applyRave(t,p);const wet=(p.syn.crush||0)/100;ramp(n.crushWet.gain,t,wet,.02);ramp(n.crushDry.gain,t,1-wet,.02);if(n.crushNode){if(n.crushOn===undefined)n.crushOn=true;const want=wet>0;if(want&&!n.crushOn){try{n.chorusMix.connect(n.crushNode);}catch{}n.crushOn=true;}else if(!want&&n.crushOn){clearTimeout(this.crushT);this.crushT=setTimeout(()=>{if((this.getState().params.syn.crush||0)>0||!n.crushOn)return;try{n.chorusMix.disconnect(n.crushNode);}catch{}n.crushOn=false;},120);}}if(n.crushNode?.parameters)n.crushNode.parameters.get('bits').setValueAtTime(Math.max(2,16-wet*14),t);
       const ch=(p.syn.chorus||0)/100;ramp(n.chorusWet.gain,t,ch*.45,.02);ramp(n.chorusDry.gain,t,1-ch*.25,.02);ramp(n.chorusLFOG1.gain,t,.002+ch*.005);ramp(n.chorusLFOG2.gain,t,.002+ch*.004);ramp(n.lfo.frequency,t,.1+p.syn.lfoRate*.2,.02);
       if(n.ch2&&p.syn2){const s2=p.syn2,c=n.ch2,w2=(s2.crush||0)/100,c2=(s2.chorus||0)/100;ramp(c.crWet.gain,t,w2,.02);ramp(c.crDry.gain,t,1-w2,.02);
         if(n.crushNode2){const want=w2>0;if(want&&!n.crushOn2){try{c.mix.connect(n.crushNode2);}catch{}n.crushOn2=true;}else if(!want&&n.crushOn2){clearTimeout(this.crushT2);this.crushT2=setTimeout(()=>{if((this.getState().params.syn2?.crush||0)>0||!n.crushOn2)return;try{c.mix.disconnect(n.crushNode2);}catch{}n.crushOn2=false;},120);}
@@ -3598,6 +3598,22 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     }
     // TRACE SOUND-02: upgrade switches. abOriginal = momentary 'hear original' (not saved).
     soundFlags(){return this.abOriginal?{}:(this.getState().sound||{});}
+
+    /* TRACE RAVE-01: the rave chain. RAVE drives both TB lines (2x oversampled tanh, level-matched) in front of their echo and
+     * space sends, so the echoes and the reverb are fed the driven sound. FDBK takes the dotted-8th echo from a few repeats
+     * to self-oscillation (the dub loop filters and saturates it). SIZE sets a darker reverb from 1.6 s to 6 s (the tail
+     * loses its top as it fades). GLUE is one compressor over the whole mix, level-matched. */
+    raveCurve(v){v=Math.round(Math.max(0,Math.min(100,v)));const c=(this._rc||(this._rc=new Map()));let r=c.get(v);if(r)return r;
+      const k=1+v*.07,g=Math.pow(k,.42*(1-Math.exp(-(k-1)/4.5))-1);r=new Float32Array(4096);for(let i=0;i<4096;i++){const x=i/4095*2-1;r[i]=g*Math.tanh(k*x);}c.set(v,r);return r;}
+    raveIR(size){const ctx=this.ctx,sr=ctx.sampleRate,sec=1.6+Math.max(0,Math.min(100,size))*.044,len=Math.floor(sr*sec),pre=Math.floor(sr*.01),buf=ctx.createBuffer(2,len,sr);
+      for(let ch=0;ch<2;ch++){const a=buf.getChannelData(ch),rng=C.seededRandom(87912+ch*7919);let y=0;
+        for(let i=pre;i<len;i++){const u=(i-pre)/(len-pre),fc=9000*Math.pow(1200/9000,u),c=1-Math.exp(-2*Math.PI*fc/sr);y+=c*((rng()*2-1)-y);a[i]=y*Math.exp(-6.9*u);}}
+      return buf;}
+    applyRave(t,p){const n=this.nodes;if(!n.dist)return;const v=p.fx.rave??0;
+      if(this._raveV!==v){this._raveV=v;const c=v>0?this.raveCurve(v):null;n.dist.curve=c;if(n.dist2)n.dist2.curve=c;}
+      const gl=p.fx.glue??0;if(n.glue){ramp(n.glue.threshold,t,-1-gl*.16,.05);ramp(n.glue.ratio,t,2.5,.05);ramp(n.glue.knee,t,6,.05);ramp(n.glue.attack,t,.012,.05);ramp(n.glue.release,t,.2,.05);}
+      if(n.glueOut)ramp(n.glueOut.gain,t,Math.pow(10,-1.8*(1-Math.exp(-gl/30))/20),.05);
+      const sz=p.fx.size??50;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
     applySound(){if(!this.ctx||!this.nodes.verbCut)return;const n=this.nodes,f=this.soundFlags(),t=this.ctx.currentTime;
       ramp(n.verbDirect.gain,t,f.mix?0:1,.02);ramp(n.verbCut.gain,t,f.mix?1:0,.02);n.safetyClip.curve=f.mix?n.clipSoft:n.clipHard;n.safetyClip.oversample='none';/* TRACE LATENCY-02: was 2x in MIX mode = 2.9 ms on everything; the limiter keeps peaks under it now */
       ramp(n.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.dubWet.gain,t,f.dub?1:0,.02);
@@ -3669,7 +3685,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       const entry={source,nodes,category};this.sources.add(entry);
       source.onended=()=>{this.sources.delete(entry);try{source.disconnect();}catch{}for(const node of nodes){try{node.disconnect();}catch{}}};return entry;
     }
-    triggerSidechain(time){if(this.nodes.duck2&&!this._d2){this._d2=1;const b=this.nodes.bassDuck;this.nodes.bassDuck=this.nodes.duck2;try{this.triggerSidechain(time);}finally{this.nodes.bassDuck=b;this._d2=0;}}const g=this.nodes.bassDuck.gain;hold(g,time);
+    triggerSidechain(time){if(this.nodes.duck2&&!this._d2){this._d2=1;const b=this.nodes.bassDuck;this.nodes.bassDuck=this.nodes.duck2;try{this.triggerSidechain(time);}finally{this.nodes.bassDuck=b;this._d2=0;}}if(this.nodes.verbDuck&&!this._d2){const v=this.nodes.verbDuck.gain;hold(v,time);v.setValueAtTime(.42,time);v.setTargetAtTime(1,time+.02,.12);}const g=this.nodes.bassDuck.gain;hold(g,time);
       // TRACE ACID-DUCK-02: the original dropped the 303 by 13 dB for ~60 ms on every kick, smearing every on-beat note. NEW: -5 dB, quick recovery.
       if(this.soundFlags().acid){g.setValueAtTime(.56,time);g.setTargetAtTime(1,time+.01,.03);}else{g.setValueAtTime(.22,time);g.setTargetAtTime(1,time+.025,.035);}}
     choke(type,time){const prev=this.chokes[type];if(prev){try{hold(prev.gain,time);prev.gain.linearRampToValueAtTime(EPS,time+.004);}catch{}if(prev._srcs){for(const s of prev._srcs){try{s.stop(time+.006);}catch{}}prev._srcs=null;}}}
@@ -3884,7 +3900,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
      * and letting go of a gesture returns exactly to what is still held (or to the base). */
     fxHold(key,v,time){this.fxHolds??=new Map();if(v)this.fxHolds.set(key,v);else this.fxHolds.delete(key);this.resolveFx(time);}
     resolveFx(time){if(!this.ctx||!this.nodes.delayFeedback)return;const t=time??this.ctx.currentTime,n=this.nodes,st=this.getState(),p=st.params;
-      let sendD=p.fx.delay*.007,sendR=p.fx.verb*.0075,fb=.3,dt=60/st.bpm*.75;
+      let sendD=p.fx.delay*.007,sendR=p.fx.verb*.0075,fb=.15+(p.fx.fb??18)/100*.85,dt=60/st.bpm*.75;
       for(const v of (this.fxHolds||new Map()).values()){if(v.sendD!=null)sendD=Math.max(sendD,v.sendD);if(v.sendR!=null)sendR=Math.max(sendR,v.sendR);if(v.fb!=null)fb=Math.max(fb,v.fb);if(v.dt!=null)dt=v.dt;}
       const up=fb>n.delayFeedback.gain.value+.01;ramp(n.sendDelay.gain,t,sendD,.02);ramp(n.sendReverb.gain,t,sendR,.02);ramp(n.delayFeedback.gain,t,fb,up?.02:.35);ramp(n.delay.delayTime,t,Math.min(1.9,dt),.03);}
     applyQfx(t=this.ctx?.currentTime){
@@ -4278,7 +4294,7 @@ function wireStepPointers(){const grid=$('seq-grid');
 const FADER_DEFS={
   syn:[['cutoff','CUT'],['res','RES'],['env','ENV'],['decay','DEC'],['accent','ACC'],['lfoRate','RATE'],['lfoAmt','AMT'],['drive','DRV'],['porta','PRT'],['unison','UNI'],['detune','DET'],['sub','SUB'],['chorus','CHR'],['crush','CRU']],
   drm:[['kick','tune','PITCH'],['kick','decay','DECAY'],['kick','punch','PUNCH'],['kick','trans','TRANS'],['kick','tone','TONE'],['snare','snap','SNARE'],['hat','decay','HAT'],['clap','decay','CLAP']],
-  fx:[['delay','DLY'],['verb','VRB'],['vol','MSTR']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
+  fx:[['delay','DLY'],['verb','VRB'],['vol','MSTR'],['rave','RAVE'],['fb','FDBK'],['size','SIZE'],['glue','GLUE']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
 };
 /* Horizontal parameter controls are implemented in touch.js. */
 function prDraw(){const cv=$('pr-canvas');if(!cv||!PR.active)return;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const dpr=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);PR.rowH=h/PR.numVis;const p=APP.state.patterns[APP.state.currentPattern],W=prWin(p),sw=(w-PR.keyW)/W.cols;
@@ -7164,7 +7180,7 @@ function buildTrkStrip(t){
   const keys=button('KEYS',()=>{NED.lastTrack=t;nedShow();},'mini');keys.title='Open the note keyboard and step controls for this track';
   const clr=button('CLEAR ROW',()=>{const p=APP.state.patterns[APP.state.currentPattern];for(let i=0;i<C.NS;i++)p[t][i]=C.createEmptyStep();if(t==='bass')delete p.tbSig;if(t==='acid2')delete p.tbSig2;if(p.enh?.[t]){delete p.enh[t];if(!Object.keys(p.enh).length)delete p.enh;}commit();toast((DOCK_NAMES[t]||t).toUpperCase()+' CLEARED · UNDO BRINGS IT BACK');},'mini warn');
   const x=button('✕',()=>{TRK.open=null;trkSave();renderSequencerGrid();},'mini trk-x');x.setAttribute('aria-label','Close the knobs');
-  head.append(textNode('span',(DOCK_NAMES[t]||t).toUpperCase(),'trk-name'),m,s,keys,clr,x);
+  head.append(textNode('span',(DOCK_NAMES[t]||t).toUpperCase(),'trk-name'),m,s,keys,clr,x);/* TRACE THROW-01: hold THROW and this TB line goes into the echo and the reverb; let go and the tail rings out. */if(isAcidT(t)){const th=button('THROW',null,'mini trk-throw');th.title='Hold: send this line into the echo and the reverb';const on=v=>{if(!engine.ctx)return;engine.throwSend(t,'echo',v);engine.throwSend(t,'space',v);th.classList.toggle('active',v);};th.addEventListener('pointerdown',e=>{e.preventDefault();th.setPointerCapture?.(e.pointerId);on(true);});for(const ev of ['pointerup','pointercancel','lostpointercapture'])th.addEventListener(ev,()=>on(false));x.before(th);}
   const row=document.createElement('div');row.className='trk-knobs';TRK.knobs=[];const SP=trkSpecs(t),specs=SP.main;row.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';
   const row2=document.createElement('div');row2.className='trk-knobs trk-extra';row2.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';
   for(const sp of SP.extra){const k=tbKnob(sp.label,sp.get,v=>sp.set(Math.round(v)),{min:sp.min,max:sp.max,def:sp.def,fmt:sp.fmt,done:()=>commit(false)});row2.append(k);TRK.knobs.push(k);}
@@ -7481,7 +7497,7 @@ function wireGeneralUI(){
 }
 let recordingBusy=false;
 async function toggleRecording(){if(recordingBusy)return;recordingBusy=true;try{if(APP.runtime.rec.active){APP.runtime.rec.active=false;$('export-status').textContent='finishing stems';await engine.stopRecording();for(const k of ['master','bass','drum','fx'])$('btn-dl-'+k).disabled=!engine.recorded[k]?.size;$('export-status').textContent='recording ready';toast('ALL FOUR RECORDERS FINALIZED');}else{await ensureAudio();await engine.startRecording();APP.runtime.rec.active=true;$('export-status').textContent='recording';toast('RECORDING MASTER + STEMS');}$('btn-rec').classList.toggle('active',APP.runtime.rec.active);$('btn-rec2').classList.toggle('active',APP.runtime.rec.active);}finally{recordingBusy=false;}}
-function downloadStem(kind){const blob=engine.recorded[kind];if(!blob)return;const ext=blob.type.includes('ogg')?'ogg':blob.type.includes('mp4')?'m4a':'webm';downloadBlob(blob,'ACID-X_'+kind.toUpperCase()+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext);}
+function downloadStem(kind){const blob=engine.recorded[kind];if(!blob)return;const ext=blob.type.includes('wav')?'wav':blob.type.includes('ogg')?'ogg':blob.type.includes('mp4')?'m4a':'webm';downloadBlob(blob,'ACID-X_'+kind.toUpperCase()+'_'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext);}
 function wireRecording(){$('btn-rec').onclick=run(toggleRecording);$('btn-rec2').onclick=run(toggleRecording);for(const k of ['master','bass','drum','fx'])$('btn-dl-'+k).onclick=()=>downloadStem(k);if(!window.MediaRecorder){$('btn-rec').disabled=true;$('btn-rec2').disabled=true;$('export-status').textContent='MediaRecorder unavailable';}}
 let lastFrame=0,lastUiPattern=-1,scopeData=null,specData=null,lastSection=null;
 function paintPlayhead(event){if(typeof momentTick==='function')momentTick(event);APP.runtime.uiStep=event.step;APP.runtime.uiTick=event.tick;$('lcd-bar').textContent=String(Math.floor(event.tick/16)+1);document.querySelectorAll('.beat-dot').forEach((d,i)=>d.classList.toggle('active',i===Math.floor(event.tick%16/4)));

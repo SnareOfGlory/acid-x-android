@@ -74,6 +74,33 @@
     knobs(t) { const S = trkSpecs(t); return [...S.main, ...S.extra].map(k => { const v = k.get(); return { label: k.label, min: k.min, max: k.max, def: k.def, value: v, text: k.fmt ? k.fmt(v) : String(Math.round(v)) }; }); },
     setKnob(t, i, v) { const S = trkSpecs(t), k = [...S.main, ...S.extra][i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
     knobDone() { commit(false); },
+    /* the menu's sound knobs (send FX + the rave chain + master) */
+    fxKnobs() {
+      const f = APP.state.params.fx, D = { delay: 0, verb: 0, rave: 35, fb: 50, size: 50, glue: 35, vol: 70 };
+      return [['delay', 'ECHO'], ['verb', 'SPACE'], ['rave', 'RAVE'], ['fb', 'FDBK'], ['size', 'SIZE'], ['glue', 'GLUE'], ['vol', 'MASTER']]
+        .map(([k, l]) => ({ key: k, label: l, min: 0, max: 100, def: D[k], value: f[k] ?? D[k], text: String(Math.round(f[k] ?? D[k])) }));
+    },
+    setFx(k, v) { APP.state.params.fx[k] = Math.round(Math.max(0, Math.min(100, v))); if (engine.ctx) engine.updateParams(); },
+    waves() { return { syn: APP.state.params.syn.wave, syn2: APP.state.params.syn2.wave }; },
+    setWave(cat, w) { APP.state.params[cat].wave = w === 'square' ? 'square' : 'sawtooth'; if (engine.ctx) engine.updateParams(); commit(false); },
+    /* hold to throw a TB line into the echo and the reverb */
+    throwT(t, on) { if (!engine.ctx) return; engine.throwSend(t, 'echo', !!on); engine.throwSend(t, 'space', !!on); },
+    recording() { return !!APP.runtime.rec?.active; },
+    async rec() {
+      const was = !!APP.runtime.rec?.active;
+      await toggleRecording();
+      if (was && engine.recorded?.master) downloadStem('master');
+    },
+    saveProject() { return exportProjectJSON(); },
+    /* a project file picked on the phone; its samples stay behind for now */
+    async importText(text) {
+      const raw = JSON.parse(text), n = Array.isArray(raw.assets) ? raw.assets.length : 0;
+      delete raw.assets;
+      const body = JSON.stringify(raw);
+      await importProjectJSON(new File([body], 'project.json', { type: 'application/json' }));
+      G.toast('PROJECT LOADED' + (n ? ' · ' + n + ' SAMPLE(S) NOT LOADED YET' : ''), 3500);
+      emit('dirty', { what: 'import' });
+    },
     async play() { if (!APP.runtime.isPlaying) await startTransport(); },
     stop() { if (APP.runtime.isPlaying) stopTransport(); },
     toggle() { return APP.runtime.isPlaying ? stopTransport() : startTransport().catch(e => G.reportError(e)); }

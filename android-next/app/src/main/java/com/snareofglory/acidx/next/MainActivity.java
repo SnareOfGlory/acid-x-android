@@ -1,17 +1,20 @@
 package com.snareofglory.acidx.next;
 
 import android.app.Activity;
-import android.graphics.Color;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Choreographer;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -24,16 +27,23 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * ACID-X N: native screens over the ACID-X core. Every frame it collects the core's events (toasts, "state changed")
- * and the running step; when something changed it re-reads what the screens draw.
+ * and the running step; when something changed it re-reads what the screens draw. ⋮ opens SOUND & PROJECT.
  */
 public class MainActivity extends Activity implements JamView.Host, KnobsView.Host, BarsView.Host, Choreographer.FrameCallback {
+    private static final int REQ_LOAD = 7;
     private BarsView bars;
     private JamView jam;
-    private KnobsView knobs;
+    private KnobsView knobs, fxKnobs;
+    private MenuButtons menuButtons;
+    private View menu;
     private TextView toast;
-    private boolean dirty = true, started;
+    private boolean dirty = true, started, menuDirty;
+    private KnobsView knobsDirty;
     private String lane = "bass";
     private long toastUntil;
+    private JSONObject waves = new JSONObject();
+    private boolean recording;
+    private MenuButtons.Btn saw1, sqr1, saw2, sqr2, rec;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -47,7 +57,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         col.setOrientation(LinearLayout.VERTICAL);
         bars = new BarsView(this, this);
         jam = new JamView(this, this);
-        knobs = new KnobsView(this, this);
+        knobs = new KnobsView(this, this, laneBinding);
         col.addView(bars, new LinearLayout.LayoutParams(-1, (int) Ui.dp(124)));
         col.addView(jam, new LinearLayout.LayoutParams(-1, 0, 1f));
         col.addView(knobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(196)));
@@ -55,6 +65,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        menu = buildMenu();
+        menu.setVisibility(View.GONE);
+        root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
         toast = new TextView(this);
         toast.setTextColor(0xFF101010);
         toast.setTextSize(13);
@@ -90,6 +103,98 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         Choreographer.getInstance().postFrameCallback(this);
     }
 
+    // ---- bindings for the two knob strips ----
+    private final KnobsView.Binding laneBinding = new KnobsView.Binding() {
+        @Override public String title() { return Ui.name(lane) + "  ·  SOUND"; }
+        @Override public int hue() { return Ui.hue(lane); }
+        @Override public String query() { return "NATIVE.knobs(" + Core.s(lane) + ")"; }
+        @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setKnob(" + Core.s(lane) + "," + i + "," + v + ")"; }
+        @Override public String done() { return "NATIVE.knobDone()"; }
+        @Override public String throwJs(boolean on) { return Ui.isDrum(lane) ? null : "NATIVE.throwT(" + Core.s(lane) + "," + on + ")"; }
+    };
+    private final KnobsView.Binding fxBinding = new KnobsView.Binding() {
+        @Override public String title() { return "SOUND  ·  ECHO, SPACE, RAVE CHAIN"; }
+        @Override public int hue() { return Ui.ACID; }
+        @Override public String query() { return "NATIVE.fxKnobs()"; }
+        @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setFx(" + Core.s(k.optString("key")) + "," + v + ")"; }
+        @Override public String done() { return "commit(false)"; }
+        @Override public String throwJs(boolean on) { return null; }
+    };
+
+    private View buildMenu() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xF2101013);
+        box.setOnTouchListener((v, e) -> true);  // the grid below does not get touches while the menu is open
+        TextView head = new TextView(this);
+        head.setText("SOUND & PROJECT");
+        head.setTextColor(Ui.ACID);
+        head.setTextSize(15);
+        head.setLetterSpacing(.14f);
+        head.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        head.setPadding((int) Ui.dp(14), (int) Ui.dp(14), (int) Ui.dp(14), (int) Ui.dp(6));
+        box.addView(head);
+        fxKnobs = new KnobsView(this, this, fxBinding);
+        fxKnobs.cols = 4;
+        box.addView(fxKnobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(230)));
+        menuButtons = new MenuButtons(this);
+        saw1 = new MenuButtons.Btn("SAW", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','sawtooth')"));
+        sqr1 = new MenuButtons.Btn("SQUARE", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','square')"));
+        saw2 = new MenuButtons.Btn("SAW", Ui.hue("acid2"), () -> action("NATIVE.setWave('syn2','sawtooth')"));
+        sqr2 = new MenuButtons.Btn("SQUARE", Ui.hue("acid2"), () -> action("NATIVE.setWave('syn2','square')"));
+        rec = new MenuButtons.Btn("● REC", Ui.RED, () -> action("NATIVE.rec()"));
+        menuButtons.rows.add(new MenuButtons.Row("303 WAVE").add(saw1).add(sqr1));
+        menuButtons.rows.add(new MenuButtons.Row("TB 2 WAVE").add(saw2).add(sqr2));
+        menuButtons.rows.add(new MenuButtons.Row("PROJECT")
+                .add(new MenuButtons.Btn("SAVE", Ui.TEXT, () -> action("NATIVE.saveProject()")))
+                .add(new MenuButtons.Btn("LOAD", Ui.TEXT, this::pickProject)));
+        menuButtons.rows.add(new MenuButtons.Row("RECORD").add(rec));
+        menuButtons.rows.add(new MenuButtons.Row("").add(new MenuButtons.Btn("CLOSE", Ui.ACID, this::closeMenu)));
+        box.addView(menuButtons);
+        TextView note = new TextView(this);
+        note.setText("SAVE writes the project to Downloads/ACID-X. In ACID-X use ⋮ → PROJECT → SAVE PROJECT, then LOAD it here to bring your patterns over. REC saves the master as a WAV in Downloads/ACID-X when you stop it.");
+        note.setTextColor(Ui.TEXT2);
+        note.setTextSize(11.5f);
+        note.setPadding((int) Ui.dp(14), (int) Ui.dp(6), (int) Ui.dp(14), (int) Ui.dp(20));
+        box.addView(note);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        sv.setBackgroundColor(0xF2101013);
+        return sv;
+    }
+
+    @Override public void openMenu() { menu.setVisibility(View.VISIBLE); menuDirty = true; }
+    private void closeMenu() { menu.setVisibility(View.GONE); }
+    @Override public void onBackPressed() { if (menu.getVisibility() == View.VISIBLE) closeMenu(); else super.onBackPressed(); }
+
+    private void pickProject() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+        try { startActivityForResult(i, REQ_LOAD); } catch (Exception e) { showToast("NO FILE PICKER ON THIS PHONE", 3000); }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != REQ_LOAD || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri u = data.getData();
+        new Thread(() -> {
+            try (InputStream in = getContentResolver().openInputStream(u)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                Core.post("NATIVE.importText(" + Core.s(text) + ")");
+                dirty = true;
+            } catch (Exception e) {
+                runOnUiThread(() -> showToast("COULD NOT READ THAT FILE", 3000));
+            }
+        }, "acidx-load").start();
+    }
+
     private String asset(String path) {
         try (InputStream in = getAssets().open(path)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -103,11 +208,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     }
 
     // ---- hosts ----
-    @Override public void action(String js) { Core.post(js); dirty = true; }
+    @Override public void action(String js) { Core.post(js); dirty = true; menuDirty = true; }
     @Override public void selectLane(String t) { lane = t; jam.selected = t; dirty = true; Core.post("selectStepForEdit(" + Core.s(t) + ",0)"); }
-    @Override public String lane() { return lane; }
-    @Override public void knobsChanged() { knobsDirty = true; }
-    private boolean knobsDirty;
+    @Override public void knobsChanged(KnobsView v) { knobsDirty = v; }
 
     // ---- frame loop ----
     @Override
@@ -122,14 +225,15 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 if (e == null) continue;
                 String type = e.optString("type");
                 if (type.equals("toast") || type.equals("error")) showToast(e.optString("text"), e.optInt("ms", 2200));
-                else dirty = true;
+                else { dirty = true; menuDirty = true; }
             }
             JSONObject ph = fr.optJSONObject(1);
             JSONObject idx = ph == null ? null : ph.optJSONObject("indices");
             if (!same(idx, jam.playhead)) { jam.playhead = idx; jam.invalidate(); }
             if (!fr.optBoolean(2)) return;
+            if (knobsDirty != null) { KnobsView v = knobsDirty; knobsDirty = null; v.knobs = new JSONArray(Core.q(v.binding.query())); v.invalidate(); }
             if (dirty) refresh();
-            else if (knobsDirty) { knobsDirty = false; JSONArray k = new JSONArray(Core.q("NATIVE.knobs(" + Core.s(lane) + ")")); knobs.knobs = k; knobs.invalidate(); }
+            if (menuDirty && menu.getVisibility() == View.VISIBLE) refreshMenu();
         } catch (Exception ignored) {}
         if (toast.getVisibility() == View.VISIBLE && System.currentTimeMillis() > toastUntil) toast.setVisibility(View.GONE);
     }
@@ -145,6 +249,22 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         jam.jam = j; jam.labels = o.optJSONObject("labels"); jam.invalidate();
         bars.jam = j; bars.bank = o.optJSONArray("bank"); bars.pending = o.isNull("pending") ? -1 : o.optInt("pending", -1); bars.invalidate();
         knobs.knobs = o.optJSONArray("knobs"); knobs.invalidate();
+    }
+
+    private void refreshMenu() throws Exception {
+        menuDirty = false;
+        String r = Core.q("({fx:NATIVE.fxKnobs(),waves:NATIVE.waves(),rec:NATIVE.recording()})");
+        if (r == null || r.equals("null")) { menuDirty = true; return; }
+        JSONObject o = new JSONObject(r);
+        fxKnobs.knobs = o.optJSONArray("fx"); fxKnobs.invalidate();
+        JSONObject w = o.optJSONObject("waves");
+        if (w != null) waves = w;
+        saw1.active = !"square".equals(waves.optString("syn")); sqr1.active = !saw1.active;
+        saw2.active = !"square".equals(waves.optString("syn2")); sqr2.active = !saw2.active;
+        recording = o.optBoolean("rec");
+        rec.active = recording;
+        menuButtons.rows.get(3).btns.set(0, rec);
+        menuButtons.invalidate();
     }
 
     private void showToast(String s, int ms) {

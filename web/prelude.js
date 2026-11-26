@@ -93,7 +93,7 @@
     play() { return Promise.resolve(); } pause() {} load() {} canPlayType() { return ''; }
     get classListString() { return this.className; }
   }
-  class HTMLAnchorElement extends HTMLElement {}
+  class HTMLAnchorElement extends HTMLElement { get download() { return this.attributes.download ?? ''; } set download(v) { this.attributes.download = String(v); } get href() { return this.attributes.href ?? ''; } set href(v) { this.attributes.href = String(v); } }
   class HTMLCanvasElement extends HTMLElement {}
   class HTMLInputElement extends HTMLElement {}
   class HTMLButtonElement extends HTMLElement {}
@@ -150,12 +150,13 @@
   G.TextDecoder = class { decode(u) { if (!u) return ''; u = u instanceof Uint8Array ? u : new Uint8Array(u.buffer || u); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); try { return decodeURIComponent(escape(s)); } catch (e) { return s; } } };
   G.Blob = class { constructor(parts, o) { this.parts = parts || []; this.type = (o && o.type) || ''; this.size = this.parts.reduce((n, p) => n + (p.byteLength ?? p.length ?? p.size ?? 0), 0); } arrayBuffer() { const out = new Uint8Array(this.size); let o = 0; for (const p of this.parts) { const u = typeof p === 'string' ? new TextEncoder().encode(p) : p instanceof Uint8Array ? p : p.buffer ? new Uint8Array(p.buffer, p.byteOffset || 0, p.byteLength) : new Uint8Array(p); out.set(u, o); o += u.length; } return Promise.resolve(out.buffer); } text() { return this.arrayBuffer().then(b => new TextDecoder().decode(new Uint8Array(b))); } slice() { return this; } };
   G.File = class extends G.Blob { constructor(parts, name, o) { super(parts, o); this.name = name; } };
-  G.FileReader = class extends EventTarget { readAsArrayBuffer(b) { b.arrayBuffer().then(r => { this.result = r; this.onload && this.onload({ target: this }); }); } readAsText(b) { b.text().then(r => { this.result = r; this.onload && this.onload({ target: this }); }); } readAsDataURL(b) { this.result = 'data:,'; this.onload && this.onload({ target: this }); } };
-  G.URL = class { constructor(u) { this.href = String(u); } toString() { return this.href; } static createObjectURL() { return 'blob:acidx/' + (tid++); } static revokeObjectURL() {} };
+  G.FileReader = class extends EventTarget { readAsArrayBuffer(b) { b.arrayBuffer().then(r => { this.result = r; this.onload && this.onload({ target: this }); }); } readAsText(b) { b.text().then(r => { this.result = r; this.onload && this.onload({ target: this }); }); } readAsDataURL(b) { b.arrayBuffer().then(r => { const u = new Uint8Array(r); let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); this.result = 'data:' + (b.type || 'application/octet-stream') + ';base64,' + btoa(s); this.onload && this.onload({ target: this }); }); } };
+  const blobs = new Map();
+  G.URL = class { constructor(u) { this.href = String(u); } toString() { return this.href; } static createObjectURL(b) { const u = 'blob:acidx/' + (tid++); blobs.set(u, b); return u; } static revokeObjectURL(u) { blobs.delete(u); } };
+  G.fetch = url => { const b = blobs.get(String(url)); if (!b) return Promise.reject(new Error('offline')); return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(b), arrayBuffer: () => b.arrayBuffer(), text: () => b.text(), json: () => b.text().then(JSON.parse) }); };
   G.URLSearchParams = class { constructor() { this.m = new Map(); } get(k) { return this.m.get(k) ?? null; } has(k) { return this.m.has(k); } set(k, v) { this.m.set(k, String(v)); } toString() { return ''; } };
   G.MediaStream = class extends EventTarget { getTracks() { return []; } getAudioTracks() { return []; } };
   G.MediaRecorder = class extends EventTarget { static isTypeSupported() { return false; } start() { throw new Error('MediaRecorder unavailable'); } stop() {} };
   G.crypto = { getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256); return a; }, randomUUID: () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => ((Math.random() * 16) | 0).toString(16)) };
   G.indexedDB = undefined;
-  G.fetch = () => Promise.reject(new Error('offline'));
 })();

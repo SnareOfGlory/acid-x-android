@@ -12,18 +12,18 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Top of the screen: transport row (tempo − / + with hold-to-repeat, PLAY / STOP, UNDO, REDO) and the pattern bank
+ * Top of the screen: transport row (tempo − / + with hold-to-repeat, UNDO, REDO, ⋮ menu, PLAY / STOP) and the pattern bank
  * P1–P8 with a dot per lane that has steps. A queued pattern blinks until the next bar.
  */
 final class BarsView extends View {
-    interface Host { void action(String js); }
+    interface Host { void action(String js); void openMenu(); }
 
     private final Host host;
     JSONObject jam;
     JSONArray bank;
     int pending = -1;
     private final Paint fill = Ui.fill(0), line = Ui.stroke(Ui.LINE2, Ui.dp(1));
-    private final Paint big = Ui.text(Ui.ACID, 22f, true), btn = Ui.text(Ui.TEXT, 13f, true), logo = Ui.text(Ui.TEXT, 14f, true), pat = Ui.text(Ui.TEXT, 15f, true);
+    private final Paint big = Ui.text(Ui.ACID, 20f, true), btn = Ui.text(Ui.TEXT, 13f, true), logo = Ui.text(Ui.TEXT, 14f, true), pat = Ui.text(Ui.TEXT, 15f, true);
     private final Handler h = new Handler(Looper.getMainLooper());
     private Runnable repeat;
 
@@ -31,32 +31,30 @@ final class BarsView extends View {
 
     private float rowH() { return Ui.dp(56); }
 
-    // transport row boxes: [minus][bpm][plus] ... [undo][redo][play]
+    // transport row boxes, sized in proportion so they fit any phone width: [−][bpm][+][undo][redo][⋮][play]
+    private static final float[] UNITS = {1f, 1.6f, 1f, 1f, 1f, 1f, 2.6f};
     private float[] box(int i) {
-        float W = getWidth(), m = Ui.dp(8), h = rowH(), t = Ui.dp(8), b = h - Ui.dp(4);
-        switch (i) {
-            case 0: return new float[]{m, t, m + Ui.dp(44), b};                       // −
-            case 1: return new float[]{m + Ui.dp(48), t, m + Ui.dp(124), b};          // bpm
-            case 2: return new float[]{m + Ui.dp(128), t, m + Ui.dp(172), b};         // +
-            case 3: return new float[]{W - Ui.dp(262), t, W - Ui.dp(206), b};         // undo
-            case 4: return new float[]{W - Ui.dp(202), t, W - Ui.dp(146), b};         // redo
-            default: return new float[]{W - Ui.dp(140), t, W - m, b};                 // play
-        }
+        float m = Ui.dp(8), g = Ui.dp(5), t = Ui.dp(8), b = rowH() - Ui.dp(4), total = 0;
+        for (float u : UNITS) total += u;
+        float unit = (getWidth() - 2 * m - g * (UNITS.length - 1)) / total, x = m;
+        for (int k = 0; k < i; k++) x += UNITS[k] * unit + g;
+        return new float[]{x, t, x + UNITS[i] * unit, b};
     }
 
     @Override protected void onDraw(Canvas c) {
         c.drawColor(Ui.BG);
         boolean playing = jam != null && jam.optBoolean("playing");
         int bpm = jam == null ? 0 : jam.optInt("bpm");
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             float[] r = box(i);
-            boolean playBtn = i == 5;
+            boolean playBtn = i == 6;
             fill.setColor(playBtn ? (playing ? Ui.RED : Ui.ACID) : Ui.RAISE);
             Ui.round(c, r[0], r[1], r[2], r[3], Ui.dp(10), fill);
             if (!playBtn) Ui.round(c, r[0], r[1], r[2], r[3], Ui.dp(10), line);
-            String s = i == 0 ? "−" : i == 1 ? String.valueOf(bpm) : i == 2 ? "+" : i == 3 ? "↶" : i == 4 ? "↷" : (playing ? "■ STOP" : "▶ PLAY");
+            String s = i == 0 ? "−" : i == 1 ? String.valueOf(bpm) : i == 2 ? "+" : i == 3 ? "↶" : i == 4 ? "↷" : i == 5 ? "⋮" : (playing ? "■ STOP" : "▶ PLAY");
             Paint p = i == 1 ? big : btn;
-            p.setColor(playBtn ? 0xFF101010 : i == 1 ? Ui.ACID : (i == 3 && jam != null && !jam.optBoolean("canUndo")) || (i == 4 && jam != null && !jam.optBoolean("canRedo")) ? Ui.TEXT3 : Ui.TEXT);
+            boolean dim = (i == 3 && jam != null && !jam.optBoolean("canUndo")) || (i == 4 && jam != null && !jam.optBoolean("canRedo"));
+            p.setColor(playBtn ? 0xFF101010 : i == 1 ? Ui.ACID : dim ? Ui.TEXT3 : Ui.TEXT);
             Ui.center(c, s, (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f, p);
         }
         // pattern bank
@@ -84,7 +82,7 @@ final class BarsView extends View {
     }
 
     private int hit(float x, float y) {
-        if (y < rowH()) { for (int i = 0; i < 6; i++) { float[] r = box(i); if (x >= r[0] && x <= r[2]) return i; } return -1; }
+        if (y < rowH()) { for (int i = 0; i < 7; i++) { float[] r = box(i); if (x >= r[0] - Ui.dp(2.5f) && x <= r[2] + Ui.dp(2.5f)) return i; } return -1; }
         float m = Ui.dp(8), w = (getWidth() - 2 * m) / 8f;
         int i = (int) ((x - m) / w);
         return i >= 0 && i < 8 ? 10 + i : -1;
@@ -103,7 +101,8 @@ final class BarsView extends View {
                 h.postDelayed(repeat, 420);
             } else if (t == 3) host.action("NATIVE.call('undo')");
             else if (t == 4) host.action("NATIVE.call('redo')");
-            else if (t == 5) host.action("NATIVE.toggle()");
+            else if (t == 5) host.openMenu();
+            else if (t == 6) host.action("NATIVE.toggle()");
             else if (t >= 10) host.action("NATIVE.patternTap(" + (t - 10) + ")");
             return true;
         }

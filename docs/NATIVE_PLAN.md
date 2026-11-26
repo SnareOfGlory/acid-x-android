@@ -26,6 +26,10 @@ engine commands as the page does in Chrome (same events, values and relative tim
   touch goes to the core through JNI with no page in between.
 - CI: the same workflow builds both APKs; Compose screenshot tests render every screen on the runner.
 
+## Status
+- Pass 1 (build 5): JAM screen. Build 6: ⋮ SOUND & PROJECT menu (echo/space/rave chain/master knobs, 303 + TB 2 wave,
+  project save/load — LOAD imports an ACID-X project file, samples stay behind for now —, master recording), THROW on the TB knob strips.
+
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),
    JAM grid (6 lanes, steps, accent/slide/tie/length, bars, LEN), drum sounds + lane knobs, 303 knob strip,
