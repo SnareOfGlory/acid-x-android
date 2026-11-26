@@ -1,0 +1,47 @@
+# ACID-X Native (phase 2): plan and parity checklist
+
+The phase-1 app (WebView screens + native engine) keeps shipping until the native app does everything it does.
+The native app installs next to it under its own id (`com.snareofglory.acidx.next`, label "ACID-X N"), imports the
+phase-1 app's saved state, and replaces it only when every box below is ticked.
+
+## Architecture
+- **C++ core** (`core/`), on top of the existing engine (`engine/`):
+  - State model: patterns (6 lanes × 32 steps: on, note, accent, slide, tie, length, ratchet, condition, micro-offset,
+    locks), params, mixer, kick bank, moments, song. JSON identical to the phase-1 state, so import is a copy.
+  - Sequencer on its own high-priority thread with a short look-ahead, issuing engine commands directly (no JSON):
+    same scheduling rules as the JS scheduler (swing, reso, poly lengths, euclid, arp, conditions, ratchets, chains).
+  - Voices ported line for line from the JS engine (303 voice + ladder, TB 2, drum models, mixer strips, FX,
+    sidechain, limiter) through a small Web-Audio-shaped builder API over `wan::Engine`, so the sound is the same graph.
+    Parity is checked by rendering both (Chrome running the JS, desktop replay running the C++) and comparing.
+  - MIDI in (android.media.midi) straight into the core: notes, CC map, profiles, start/stop, clock follow.
+- **Kotlin + Jetpack Compose UI**: same layout, colours and controls as phase 1; Canvas-drawn grid and knobs;
+  touch goes to the core through JNI with no page in between.
+- CI: the same workflow builds both APKs; Compose screenshot tests render every screen on the runner.
+
+## Passes (each ends with an APK to test)
+1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),
+   JAM grid (6 lanes, steps, accent/slide/tie/length, bars, LEN), drum sounds + lane knobs, 303 knob strip,
+   pattern bank P1–P8 (copy/paste/clear), undo/redo, save/load, import from the phase-1 app.
+2. **Play surfaces**: TB mode (PITCH / TIME / TRANS programming, dice), PERF mode, PADS (drum pads, keys, repeat, rec),
+   MIX view (levels, tone, pan, drive, sends, mute/solo), FX + XY pad + quick FX, kick bank, MIDI sheet.
+3. **Arrangement and the rest**: moments + director, loops/song view (sections, chain, capture, morph), vocal recorder
+   and slices, deck/sample bin/sample lanes, recording + stem export + JSON import/export, enhance, euclid/poly/arp,
+   scale lock, conditions, help/tips, settings.
+
+## Parity checklist (phase-1 controls)
+Transport: btn-play, btn-tap, tempo ±, swing, LEN, KEY, undo, redo, wipe, save
+Views: btn-jam-view (JAM / TB / PERF), btn-song-view, btn-mixer, LOOPS / MIX / PADS / FX tabs, "more" menu
+Pattern: bank P1–P8, btn-copy-pat, btn-paste-pat, btn-clear-chain, btn-capture-pattern, btn-capture-chain, btn-morph
+303: wave, filter type, unison, knobs (cutoff, reso, env, decay, accent, drive, echo, shuffle, last step), model
+TB edit: btn-pitch-down/up, btn-oct-down/up, btn-stepmode, dice rhythm, dice acc/slide, RUN
+Drums: lane sounds (DRUM-MODELS), kick bank (btn-kick-original/follow/preview/sample/reset), sample load per lane
+Stabs/keys: btn-stab-snap/rec/oct-down/oct-up/clear, note repeat
+Engine: btn-scale-lock, btn-arp-toggle, btn-poly-toggle, euclid, btn-cond-apply, btn-enh-go/revert
+Moments/director: INTRO/BUILD/DROP/BREAK/OUTRO, btn-director-toggle, btn-composer-start, btn-macro-sync
+Song: btn-song-add/play/template/demo/preview, section left/right/duplicate/remove, fill, remove block, add loop
+Vocal: btn-voc-rec/file/del/loop/key/forget/voices/gen, slices
+Deck/samples: btn-deck-load/play/bpm/rewind, btn-sample-bin/add/stop
+FX: btn-xy-open/tilt/close, btn-qfx-open/close/clear, crossfade A/B
+Record/export: btn-rec, btn-rec2, btn-dl-master/bass/drum/fx, btn-json-export/import, btn-scene-save/clear
+MIDI: btn-midi-connect/add/learn, profiles, sniffer
+Help: btn-help, tips
