@@ -1,0 +1,564 @@
+package com.snareofglory.acidx.next;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.util.SparseArray;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.View;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Draws any panel the core describes (web/panels.js: TB, MIX, PADS, FX, XY, LOOPS, the tab bar) and sends each touch back
+ * as the JavaScript the item carries. Multi-touch: pads, faders, knobs and the XY pad each follow their own finger.
+ * Pads: hold = down/up; with latch, a double tap keeps it on until the next press (like the ACID-X dock).
+ * Faders and knobs: drag from where you touch (no jump); double-tap resets.
+ */
+final class PanelView extends View {
+    interface Host { void action(String js); void local(String cmd); }
+
+    private final Host host;
+    String name = "";
+    JSONObject spec;
+    JSONArray items;
+    JSONObject playhead;   // NATIVE.playhead().indices, for cells with "ph"
+    private int cols = 12;
+    private float[] rowY = new float[]{0, 0};
+    private int laidW = -1, laidH = -1;
+    private JSONArray laidRows;
+
+    private final Map<String, Double> live = new HashMap<>();
+    private final Map<String, double[]> liveXY = new HashMap<>();
+    private final Set<String> clearLive = new HashSet<>();
+    private final Set<String> pressed = new HashSet<>();
+    private final Map<String, Long> lastTap = new HashMap<>();
+    private final Map<String, String> latched = new HashMap<>();   // pad key -> the pid its down used
+    private final SparseArray<Touch> touches = new SparseArray<>();
+    private static int pidSeq = 1;
+    private final Map<String, Integer> colors = new HashMap<>();
+    private final Map<String, Float> groupSz = new HashMap<>();   // one label size per row of like items
+
+    private static final class Touch {
+        String key, type; float x0, y0; double v0; long t0; boolean moved, holdDone; String pid; Runnable hold; double lastV = Double.NaN;
+    }
+
+    private final Paint fill = Ui.fill(0), line = Ui.stroke(Ui.LINE2, Ui.dp(1)), txt = Ui.text(Ui.TEXT, 11f, true), sub = Ui.text(Ui.TEXT2, 8f, true);
+    private final Paint ring = Ui.stroke(0xFF2C2C34, Ui.dp(4)), arc = Ui.stroke(Ui.ACID, Ui.dp(4)), ptr = Ui.stroke(0xFFEEEEEE, Ui.dp(2.4f));
+    private final Paint dash = Ui.stroke(0x55FFFFFF, Ui.dp(1));
+    private final RectF rc = new RectF(), oval = new RectF();
+
+    PanelView(Context c, Host host) {
+        super(c);
+        this.host = host;
+        dash.setPathEffect(new DashPathEffect(new float[]{Ui.dp(4), Ui.dp(4)}, 0));
+    }
+
+    void setSpec(JSONObject s) {
+        if (s == null) return;
+        spec = s;
+        items = s.optJSONArray("items");
+        cols = Math.max(1, s.optInt("cols", 12));
+        laidW = -1;
+        for (String k : clearLive) { live.remove(k); liveXY.remove(k); }
+        clearLive.clear();
+        invalidate();
+    }
+
+    /** Height this panel wants: its fixed rows plus its "flex" (dp) for each flexible row. */
+    int preferredHeight() {
+        if (spec == null) return (int) Ui.dp(240);
+        JSONArray rows = spec.optJSONArray("rows");
+        float h = Ui.dp(8);
+        int flexN = 0;
+        if (rows != null) for (int i = 0; i < rows.length(); i++) { double v = rows.optDouble(i, 0); if (v <= 0) flexN++; else h += Ui.dp((float) v); }
+        h += flexN * Ui.dp((float) spec.optDouble("flex", 140));
+        return (int) h;
+    }
+
+    // ---------------- layout ----------------
+    private float pad() { return Ui.dp(4); }
+
+    private void layout() {
+        JSONArray rows = spec.optJSONArray("rows");
+        if (laidW == getWidth() && laidH == getHeight() && laidRows == rows) return;
+        laidW = getWidth(); laidH = getHeight(); laidRows = rows;
+        int n = rows == null ? 1 : rows.length();
+        float fixed = 0; int flexN = 0;
+        for (int i = 0; i < n; i++) { double v = rows == null ? 0 : rows.optDouble(i, 0); if (v <= 0) flexN++; else fixed += Ui.dp((float) v); }
+        float flexH = flexN > 0 ? Math.max(0, (getHeight() - 2 * pad() - fixed) / flexN) : 0;
+        rowY = new float[n + 1];
+        rowY[0] = pad();
+        for (int i = 0; i < n; i++) { double v = rows == null ? 0 : rows.optDouble(i, 0); rowY[i + 1] = rowY[i] + (v <= 0 ? flexH : Ui.dp((float) v)); }
+        sizeGroups();
+    }
+
+    private static String group(JSONObject it) {
+        JSONArray r = it.optJSONArray("r");
+        return it.optString("t") + "|" + it.optString("style") + "|" + (r == null ? "" : r.optDouble(1) + "|" + r.optDouble(3));
+    }
+
+    private static float baseSize(JSONObject it) {
+        String t = it.optString("t"), st = it.optString("style");
+        if (t.equals("pad")) return st.equals("small") ? 9f : 14f;
+        if (t.equals("fader") || t.equals("knob")) return 9f;
+        return st.equals("big") ? 17f : st.equals("chip") ? 10f : 11.5f;
+    }
+
+    /** Labels in one row of like items share the size the longest of them needs, so a row reads evenly. */
+    private void sizeGroups() {
+        groupSz.clear();
+        if (items == null) return;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            String t = it.optString("t"), st = it.optString("style");
+            if (!(t.equals("btn") || t.equals("pad") || t.equals("fader") || t.equals("knob")) || st.startsWith("key") || !rect(it, rc)) continue;
+            String l = it.optString("label");
+            float avail = rc.width() - Ui.dp(t.equals("fader") || t.equals("knob") ? 2 : 6), sz = baseSize(it);
+            txt.setTextSize(Ui.dp(sz));
+            while (sz > 6.5f && txt.measureText(l) > avail) { sz -= .5f; txt.setTextSize(Ui.dp(sz)); }
+            String g = group(it);
+            Float was = groupSz.get(g);
+            if (was == null || sz < was) groupSz.put(g, sz);
+        }
+    }
+
+    private float sizeOf(JSONObject it) { Float g = groupSz.get(group(it)); return Ui.dp(g != null ? g : baseSize(it)); }
+
+    private float yAt(double r) {
+        int n = rowY.length - 1;
+        if (r >= n) return rowY[n];
+        if (r <= 0) return rowY[0];
+        int i = (int) Math.floor(r);
+        return rowY[i] + (float) (r - i) * (rowY[i + 1] - rowY[i]);
+    }
+
+    private float xAt(double c) { return pad() + (float) c * (getWidth() - 2 * pad()) / cols; }
+
+    private boolean rect(JSONObject it, RectF out) {
+        JSONArray r = it.optJSONArray("r");
+        if (r == null || r.length() < 4) return false;
+        double c = r.optDouble(0), y = r.optDouble(1), w = r.optDouble(2), h = r.optDouble(3);
+        float g = "tab".equals(it.optString("style")) ? Ui.dp(2.5f) : Ui.dp(2);
+        out.set(xAt(c) + g, yAt(y) + g, xAt(c + w) - g, yAt(y + h) - g);
+        return out.width() > 1 && out.height() > 1;
+    }
+
+    private static String key(JSONObject it) {
+        String id = it.optString("id", "");
+        if (!id.isEmpty()) return id;
+        JSONArray r = it.optJSONArray("r");
+        return it.optString("t") + "@" + (r == null ? "" : r.toString());
+    }
+
+    private JSONObject find(String k) {
+        if (items == null || k == null) return null;
+        for (int i = 0; i < items.length(); i++) { JSONObject it = items.optJSONObject(i); if (it != null && k.equals(key(it))) return it; }
+        return null;
+    }
+
+    private int color(JSONObject it, int def) {
+        String h = it.optString("hue", "");
+        if (h.isEmpty()) return def;
+        Integer c = colors.get(h);
+        if (c == null) { try { c = Color.parseColor(h); } catch (Exception e) { c = def; } colors.put(h, c); }
+        return c;
+    }
+
+    // ---------------- drawing ----------------
+    @Override protected void onDraw(Canvas c) {
+        c.drawColor("tabs".equals(name) ? 0xFF0B0B0E : Ui.PANEL);
+        if ("tabs".equals(name)) { fill.setColor(0xFF2C2C35); c.drawRect(0, 0, getWidth(), Ui.dp(1), fill); }
+        if (spec == null || items == null) return;
+        layout();
+        boolean blinkOn = (SystemClock.uptimeMillis() / 260) % 2 == 0, anyBlink = false;
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null || !rect(it, rc)) continue;
+            switch (it.optString("t")) {
+                case "text": drawText(c, it); break;
+                case "btn": anyBlink |= it.optBoolean("blink"); drawBtn(c, it, blinkOn); break;
+                case "pad": drawPad(c, it); break;
+                case "fader": drawFader(c, it); break;
+                case "knob": drawKnob(c, it); break;
+                case "xy": drawXY(c, it); break;
+                case "cells": drawCells(c, it); break;
+                default: break;
+            }
+        }
+        if (anyBlink) postInvalidateDelayed(130);
+    }
+
+    /** sets the paint's size so s fits in w, starting at sizeDp, never below 6.5 dp */
+    private static void fit(Paint p, String s, float w, float sizeDp) {
+        float sz = Ui.dp(sizeDp), min = Ui.dp(6.5f);
+        p.setTextSize(sz);
+        while (sz > min && p.measureText(s) > w) { sz -= Ui.dp(.5f); p.setTextSize(sz); }
+    }
+
+    private void drawText(Canvas c, JSONObject it) {
+        String s = it.optString("text");
+        txt.setColor(color(it, Ui.TEXT2));
+        if (it.optBoolean("wrap")) {   // word-wrapped, as many lines as fit, centred vertically
+            float sz = (float) it.optDouble("size", 10), w = rc.width() - Ui.dp(8);
+            java.util.List<String> lines;
+            while (true) {
+                txt.setTextSize(Ui.dp(sz));
+                lines = new java.util.ArrayList<>();
+                StringBuilder cur = new StringBuilder();
+                for (String word : s.split(" ")) {
+                    String tryS = cur.length() == 0 ? word : cur + " " + word;
+                    if (txt.measureText(tryS) <= w || cur.length() == 0) { cur.setLength(0); cur.append(tryS); }
+                    else { lines.add(cur.toString()); cur.setLength(0); cur.append(word); }
+                }
+                if (cur.length() > 0) lines.add(cur.toString());
+                if (lines.size() * Ui.dp(sz) * 1.22f <= rc.height() || sz <= 6.5f) break;
+                sz -= .5f;
+            }
+            Paint.FontMetrics fm = txt.getFontMetrics();
+            float lh = Ui.dp(sz) * 1.22f, y0 = rc.centerY() - lh * lines.size() / 2f + lh / 2f;
+            for (int i = 0; i < lines.size(); i++) c.drawText(lines.get(i), rc.left + Ui.dp(4), y0 + i * lh - (fm.ascent + fm.descent) / 2f, txt);
+            return;
+        }
+        fit(txt, s, rc.width(), (float) it.optDouble("size", 10));
+        Paint.FontMetrics fm = txt.getFontMetrics();
+        float y = rc.centerY() - (fm.ascent + fm.descent) / 2f;
+        if ("c".equals(it.optString("align"))) Ui.center(c, s, rc.centerX(), rc.centerY(), txt);
+        else c.drawText(s, rc.left + Ui.dp(4), y, txt);
+    }
+
+    private void label(Canvas c, String l, String s, int col, float sizePx, boolean dim) {
+        txt.setColor(dim ? Ui.alpha(col, .45f) : col);
+        txt.setTextSize(sizePx);
+        if (s == null || s.isEmpty()) { Ui.center(c, l, rc.centerX(), rc.centerY(), txt); return; }
+        float h = rc.height();
+        Ui.center(c, l, rc.centerX(), rc.centerY() - Math.min(h * .16f, Ui.dp(8)), txt);
+        sub.setColor(dim ? Ui.alpha(col, .35f) : Ui.alpha(col, .75f));
+        fit(sub, s, rc.width() - Ui.dp(6), 8f);
+        Ui.center(c, s, rc.centerX(), rc.centerY() + Math.min(h * .2f, Ui.dp(10)), sub);
+    }
+
+    private void drawBtn(Canvas c, JSONObject it, boolean blinkOn) {
+        String style = it.optString("style"), k = key(it);
+        boolean on = it.optBoolean("on"), dim = it.optBoolean("dim"), down = pressed.contains(k);
+        if (it.optBoolean("blink")) on = blinkOn;
+        float rad = Ui.dp(style.equals("tab") ? 9 : 7);
+        if (style.equals("key-w")) {
+            fill.setColor(down ? Ui.ACID : 0xFFE6E6EA); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(5), fill);
+            txt.setColor(0xFF202024); fit(txt, it.optString("label"), rc.width(), 11f);
+            Ui.center(c, it.optString("label"), rc.centerX(), rc.bottom - Ui.dp(14), txt);
+            return;
+        }
+        if (style.equals("key-b")) {
+            fill.setColor(down ? Ui.ACID : 0xFF1A1A1F); Ui.round(c, rc.left, rc.top - Ui.dp(2), rc.right, rc.bottom, Ui.dp(4), fill);
+            txt.setColor(down ? 0xFF101010 : Ui.TEXT2); fit(txt, it.optString("label"), rc.width(), 9f);
+            Ui.center(c, it.optString("label"), rc.centerX(), rc.bottom - Ui.dp(12), txt);
+            return;
+        }
+        int hue = color(it, style.equals("tab") ? Ui.ACID : style.equals("chip") ? Ui.ACID : Ui.ACID);
+        if (on) { fill.setColor(hue); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, fill); }
+        else {
+            fill.setColor(style.equals("tab") ? 0xFF16161B : Ui.RAISE);
+            Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, fill);
+            line.setColor(style.equals("tab") ? 0xFF34343F : Ui.LINE2);
+            Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, line);
+        }
+        if (down) { fill.setColor(0x26FFFFFF); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, fill); }
+        int tc = on ? 0xFF111111 : style.equals("tab") ? 0xFFC3C3CD : it.has("hue") ? hue : Ui.TEXT;
+        label(c, it.optString("label"), it.optString("sub", ""), tc, sizeOf(it), dim && !on);
+    }
+
+    private void drawPad(Canvas c, JSONObject it) {
+        String k = key(it);
+        boolean down = pressed.contains(k), lat = latched.containsKey(k), small = "small".equals(it.optString("style"));
+        int hue = color(it, Ui.ACID);
+        float rad = Ui.dp(small ? 6 : 10);
+        fill.setColor(down ? Ui.alpha(hue, .88f) : lat ? Ui.alpha(hue, .55f) : Ui.alpha(hue, small ? .10f : .14f));
+        Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, fill);
+        line.setColor(Ui.alpha(hue, lat ? 1f : .45f));
+        Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, rad, line);
+        double split = it.optDouble("split", 0);
+        if (split > 0 && !down) { float y = rc.top + rc.height() * (float) split; c.drawLine(rc.left + Ui.dp(8), y, rc.right - Ui.dp(8), y, dash); }
+        label(c, it.optString("label"), it.optString("sub", ""), down || lat ? 0xFF111111 : hue, sizeOf(it), false);
+    }
+
+    private double valueOf(JSONObject it) { Double v = live.get(key(it)); return v != null ? v : it.optDouble("value", 0); }
+
+    private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.format(Locale.US, "%.3f", v); }
+
+    private String valueText(JSONObject it) {
+        Double v = live.get(key(it));
+        if (v == null || Math.abs(v - it.optDouble("value", 0)) < 1e-9) return it.optString("text");
+        return num(Math.round(v));
+    }
+
+    private void drawFader(Canvas c, JSONObject it) {
+        int hue = color(it, Ui.ACID);
+        double min = it.optDouble("min", 0), max = it.optDouble("max", 100), v = valueOf(it);
+        float top = rc.top + Ui.dp(16), bot = rc.bottom - Ui.dp(16), cx = rc.centerX(), w = Math.min(Ui.dp(16), rc.width() * .4f);
+        fill.setColor(0xFF1A1A20); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(7), fill);
+        fill.setColor(0xFF2A2A32); Ui.round(c, cx - w / 2, top, cx + w / 2, bot, w / 2, fill);
+        float f = (float) ((v - min) / Math.max(1e-9, max - min)), zf = min < 0 ? (float) ((0 - min) / (max - min)) : 0f;
+        float yv = bot - (bot - top) * f, yz = bot - (bot - top) * zf;
+        fill.setColor(Ui.alpha(hue, .85f));
+        c.drawRect(cx - w / 2 + Ui.dp(2), Math.min(yv, yz), cx + w / 2 - Ui.dp(2), Math.max(yv, yz), fill);
+        fill.setColor(0xFFEEEEF2); Ui.round(c, cx - Math.min(rc.width() * .42f, Ui.dp(20)), yv - Ui.dp(4), cx + Math.min(rc.width() * .42f, Ui.dp(20)), yv + Ui.dp(4), Ui.dp(3), fill);
+        txt.setColor(Ui.TEXT); fit(txt, valueText(it), rc.width() - Ui.dp(2), 9.5f);
+        Ui.center(c, valueText(it), cx, rc.top + Ui.dp(8), txt);
+        txt.setColor(hue); txt.setTextSize(sizeOf(it));
+        Ui.center(c, it.optString("label"), cx, rc.bottom - Ui.dp(8), txt);
+    }
+
+    private void drawKnob(Canvas c, JSONObject it) {
+        int hue = color(it, Ui.ACID);
+        double min = it.optDouble("min", 0), max = it.optDouble("max", 100), v = valueOf(it);
+        float f = (float) ((v - min) / Math.max(1e-9, max - min));
+        float r = Math.min(rc.width() * .34f, (rc.height() - Ui.dp(26)) * .5f), cx = rc.centerX(), cy = rc.top + r + Ui.dp(3);
+        oval.set(cx - r, cy - r, cx + r, cy + r);
+        c.drawArc(oval, 135, 270, false, ring);
+        arc.setColor(hue);
+        c.drawArc(oval, 135, 270 * f, false, arc);
+        fill.setColor(0xFF1E1E24); c.drawCircle(cx, cy, r * .72f, fill);
+        double a = Math.toRadians(135 + 270 * f);
+        c.drawLine(cx + (float) Math.cos(a) * r * .2f, cy + (float) Math.sin(a) * r * .2f, cx + (float) Math.cos(a) * r * .62f, cy + (float) Math.sin(a) * r * .62f, ptr);
+        txt.setColor(Ui.TEXT2); txt.setTextSize(sizeOf(it));
+        Ui.center(c, it.optString("label"), cx, cy + r + Ui.dp(9), txt);
+        txt.setColor(hue); fit(txt, valueText(it), rc.width(), 10f);
+        Ui.center(c, valueText(it), cx, cy + r + Ui.dp(20), txt);
+    }
+
+    private void drawXY(Canvas c, JSONObject it) {
+        int hue = color(it, Ui.ACID);
+        fill.setColor(0xFF101014); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(10), fill);
+        line.setColor(Ui.LINE2); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(10), line);
+        line.setColor(0xFF22222A);
+        for (int i = 1; i < 4; i++) {
+            float x = rc.left + rc.width() * i / 4f, y = rc.top + rc.height() * i / 4f;
+            c.drawLine(x, rc.top + Ui.dp(6), x, rc.bottom - Ui.dp(6), line);
+            c.drawLine(rc.left + Ui.dp(6), y, rc.right - Ui.dp(6), y, line);
+        }
+        txt.setColor(Ui.TEXT3); fit(txt, it.optString("label"), rc.width() - Ui.dp(20), 10f);
+        Ui.center(c, it.optString("label"), rc.centerX(), rc.bottom - Ui.dp(14), txt);
+        double[] p = liveXY.get(key(it));
+        double x = p != null ? p[0] : it.optDouble("x", .5), y = p != null ? p[1] : it.optDouble("y", .5);
+        float px = rc.left + rc.width() * (float) x, py = rc.top + rc.height() * (float) y;
+        line.setColor(Ui.alpha(hue, .35f));
+        c.drawLine(px, rc.top, px, rc.bottom, line); c.drawLine(rc.left, py, rc.right, py, line);
+        fill.setColor(Ui.alpha(hue, p != null ? .95f : .55f)); c.drawCircle(px, py, Ui.dp(p != null ? 16 : 11), fill);
+    }
+
+    private void drawCells(Canvas c, JSONObject it) {
+        JSONArray cells = it.optJSONArray("cells");
+        if (cells == null || cells.length() == 0) return;
+        int n = cells.length(), wrap = Math.max(1, it.optInt("wrap", n)), rows = (n + wrap - 1) / wrap;
+        float cw = rc.width() / wrap, ch = rc.height() / rows, g = Ui.dp(1.5f);
+        int hue = color(it, Ui.ACID), play = -1;
+        String ph = it.optString("ph", "");
+        if (!ph.isEmpty() && playhead != null) play = playhead.optInt(ph, -1);
+        for (int i = 0; i < n; i++) {
+            JSONObject s = cells.optJSONObject(i);
+            if (s == null) continue;
+            float l = rc.left + (i % wrap) * cw + g, t = rc.top + (i / wrap) * ch + g, r = l + cw - 2 * g, b = t + ch - 2 * g;
+            boolean on = s.optBoolean("on"), off = s.optBoolean("off");
+            fill.setColor(off ? 0xFF0F0F12 : on ? Ui.alpha(hue, .30f) : 0xFF19191E);
+            Ui.round(c, l, t, r, b, Ui.dp(3), fill);
+            if (i == play) { fill.setColor(0x66FFFFFF); Ui.round(c, l, t, r, b, Ui.dp(3), fill); }
+            if (s.optBoolean("cur")) { line.setColor(Ui.ACID); line.setStrokeWidth(Ui.dp(2)); Ui.round(c, l, t, r, b, Ui.dp(3), line); line.setStrokeWidth(Ui.dp(1)); }
+            if (s.optBoolean("acc")) { fill.setColor(0xFFFFFFFF); c.drawCircle(r - Ui.dp(4), t + Ui.dp(4), Ui.dp(2f), fill); }
+            if (s.optBoolean("sld")) { fill.setColor(0xFFB98CFF); c.drawRect(l + Ui.dp(2), b - Ui.dp(3), r - Ui.dp(2), b - Ui.dp(1), fill); }
+            String tx = s.optString("text");
+            if (!tx.isEmpty()) {
+                txt.setColor(off ? Ui.TEXT3 : on ? Ui.TEXT : s.optBoolean("dim") ? Ui.TEXT3 : Ui.TEXT2);
+                fit(txt, tx, r - l - Ui.dp(2), 9f);
+                Ui.center(c, tx, (l + r) / 2f, (t + b) / 2f, txt);
+            }
+        }
+    }
+
+    // ---------------- touch ----------------
+    private JSONObject hit(float x, float y) {
+        if (items == null) return null;
+        for (int i = items.length() - 1; i >= 0; i--) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null || "text".equals(it.optString("t")) || !rect(it, rc)) continue;
+            if (rc.contains(x, y)) return it;
+        }
+        return null;
+    }
+
+    private void fire(String js) {
+        if (js == null || js.isEmpty()) return;
+        if (js.startsWith("@")) host.local(js.substring(1)); else host.action(js);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (spec == null) return true;
+        layout();
+        int act = e.getActionMasked(), ai = e.getActionIndex();
+        long now = e.getEventTime();
+        switch (act) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: begin(e.getPointerId(ai), e.getX(ai), e.getY(ai), now); break;
+            case MotionEvent.ACTION_MOVE:
+                for (int p = 0; p < e.getPointerCount(); p++) { Touch t = touches.get(e.getPointerId(p)); if (t != null) move(t, e.getX(p), e.getY(p)); }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP: end(e.getPointerId(ai), e.getX(ai), e.getY(ai), now, false); break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int i = touches.size() - 1; i >= 0; i--) end(touches.keyAt(i), 0, 0, now, true);
+                break;
+            default: break;
+        }
+        return true;
+    }
+
+    private void begin(int pointer, float x, float y, long now) {
+        JSONObject it = hit(x, y);
+        if (it == null) return;
+        Touch t = new Touch();
+        t.key = key(it); t.type = it.optString("t"); t.x0 = x; t.y0 = y; t.t0 = now;
+        touches.put(pointer, t);
+        switch (t.type) {
+            case "btn": {
+                pressed.add(t.key);
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                String hold = it.optString("hold", "");
+                if (!hold.isEmpty()) {
+                    t.hold = () -> { t.holdDone = true; pressed.remove(t.key); performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); fire(hold); invalidate(); };
+                    postDelayed(t.hold, 450);
+                }
+                break;
+            }
+            case "pad": {
+                String was = latched.remove(t.key);
+                if (was != null) { fire(it.optString("up").replace("{pid}", was)); t.type = "none"; break; }  // a press ends a latch
+                t.pid = String.valueOf(pidSeq++);
+                pressed.add(t.key);
+                rect(it, rc);
+                float fy = Math.max(0, Math.min(1, (y - rc.top) / Math.max(1, rc.height())));
+                fire(it.optString("down").replace("{pid}", t.pid).replace("{y}", String.format(Locale.US, "%.3f", fy)));
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                break;
+            }
+            case "fader":
+            case "knob": {
+                Long prev = lastTap.get(t.key);
+                if (prev != null && now - prev < 320) {   // double-tap: back to its default
+                    lastTap.remove(t.key);
+                    double def = it.optDouble("def", it.optDouble("value", 0));
+                    live.put(t.key, def);
+                    fire(it.optString("set").replace("{v}", num(def)));
+                    fire(it.optString("done"));
+                    clearLive.add(t.key);
+                    t.type = "none";
+                    break;
+                }
+                t.v0 = valueOf(it);
+                break;
+            }
+            case "xy": {
+                rect(it, rc);
+                double fx = clamp01((x - rc.left) / rc.width()), fy = clamp01((y - rc.top) / rc.height());
+                liveXY.put(t.key, new double[]{fx, fy});
+                fire(it.optString("down").replace("{x}", num3(fx)).replace("{y}", num3(fy)));
+                break;
+            }
+            default: break;
+        }
+        invalidate();
+    }
+
+    private static double clamp01(double v) { return Math.max(0, Math.min(1, v)); }
+    private static String num3(double v) { return String.format(Locale.US, "%.3f", v); }
+
+    private void move(Touch t, float x, float y) {
+        if (!t.moved && Math.hypot(x - t.x0, y - t.y0) > Ui.dp(12)) {
+            t.moved = true;
+            if ("btn".equals(t.type) || "cells".equals(t.type)) { if (t.hold != null) removeCallbacks(t.hold); pressed.remove(t.key); invalidate(); }
+        }
+        JSONObject it = find(t.key);
+        if (it == null) return;
+        if ("fader".equals(t.type) || "knob".equals(t.type)) {
+            rect(it, rc);
+            double min = it.optDouble("min", 0), max = it.optDouble("max", 100);
+            float span = "fader".equals(t.type) ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp(170);
+            double v = Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
+            if (v != t.lastV) { t.lastV = v; live.put(t.key, v); fire(it.optString("set").replace("{v}", num(v))); invalidate(); }
+        } else if ("xy".equals(t.type)) {
+            rect(it, rc);
+            double fx = clamp01((x - rc.left) / rc.width()), fy = clamp01((y - rc.top) / rc.height());
+            double[] p = liveXY.get(t.key);
+            if (p == null || Math.abs(p[0] - fx) + Math.abs(p[1] - fy) > .004) {
+                liveXY.put(t.key, new double[]{fx, fy});
+                fire(it.optString("move").replace("{x}", num3(fx)).replace("{y}", num3(fy)));
+                invalidate();
+            }
+        }
+    }
+
+    private void end(int pointer, float x, float y, long now, boolean cancel) {
+        Touch t = touches.get(pointer);
+        if (t == null) return;
+        touches.remove(pointer);
+        JSONObject it = find(t.key);
+        switch (t.type) {
+            case "btn":
+                if (t.hold != null) removeCallbacks(t.hold);
+                pressed.remove(t.key);
+                if (!cancel && !t.moved && !t.holdDone && it != null) fire(it.optString("tap"));
+                break;
+            case "pad": {
+                pressed.remove(t.key);
+                String up = it != null ? it.optString("up") : null;
+                boolean shortTap = now - t.t0 < 260;
+                Long prev = lastTap.get(t.key);
+                if (!cancel && it != null && it.optBoolean("latch") && shortTap && prev != null && now - prev < 380) {
+                    lastTap.remove(t.key);
+                    latched.put(t.key, t.pid);   // stays on until the next press
+                } else {
+                    if (shortTap) lastTap.put(t.key, now);
+                    if (up != null) fire(up.replace("{pid}", t.pid));
+                }
+                break;
+            }
+            case "fader":
+            case "knob":
+                if (it != null) fire(it.optString("done"));
+                if (!t.moved) lastTap.put(t.key, now);
+                clearLive.add(t.key);
+                break;
+            case "xy":
+                if (it != null) fire(it.optString("up"));
+                clearLive.add(t.key);
+                liveXY.remove(t.key);
+                break;
+            case "cells":
+                if (!cancel && !t.moved && it != null && rect(it, rc)) {
+                    JSONArray cells = it.optJSONArray("cells");
+                    int n = cells == null ? 0 : cells.length(), wrap = Math.max(1, it.optInt("wrap", Math.max(1, n))), rows = Math.max(1, (n + wrap - 1) / wrap);
+                    int cx = (int) ((t.x0 - rc.left) / (rc.width() / wrap)), cy = (int) ((t.y0 - rc.top) / (rc.height() / rows));
+                    int i = cy * wrap + cx;
+                    if (i >= 0 && i < n) fire(it.optString("tap").replace("{i}", String.valueOf(i)));
+                }
+                break;
+            default: break;
+        }
+        invalidate();
+    }
+
+    /** true while a finger is on this panel (the screen holds back re-reading it so a drag stays smooth) */
+    boolean touching() { return touches.size() > 0; }
+}

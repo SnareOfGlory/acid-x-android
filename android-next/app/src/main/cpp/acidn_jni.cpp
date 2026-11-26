@@ -120,6 +120,8 @@ std::string unhex(const std::string& h) { std::string o; for (size_t i = 0; i + 
 
 class Control;
 Control* gCtl = nullptr;
+std::mutex gMidiMu;
+std::string gMidiJson = "[]";  // USB MIDI inputs, set by Midi.java
 
 class DeviceBridge : public acid::Bridge {
  public:
@@ -159,6 +161,7 @@ class DeviceBridge : public acid::Bridge {
     env->DeleteLocalRef(a); env->DeleteLocalRef(b); env->DeleteLocalRef(c);
     return ok;
   }
+  std::string midiList() override { std::lock_guard<std::mutex> g(gMidiMu); return gMidiJson; }
   double nowMs() override { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
   void wake() override { if (onWake) onWake(); }
   void log(int lv, const std::string& m) override { __android_log_print(lv == 2 ? ANDROID_LOG_ERROR : lv == 1 ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "ACIDXN-JS", "%s", m.c_str()); }
@@ -287,6 +290,12 @@ JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_post(JNIEnv* env, j
   if (!gCtl || !gCtl->ready) return;
   std::string e = jstr(env, expr);
   gCtl->post([e] { gCtl->js->call(e); });
+}
+
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_midiDevices(JNIEnv* env, jclass, jstring json) {
+  const char* c = env->GetStringUTFChars(json, nullptr);
+  { std::lock_guard<std::mutex> g(gMidiMu); gMidiJson = c ? c : "[]"; }
+  env->ReleaseStringUTFChars(json, c);
 }
 
 JNIEXPORT jboolean JNICALL Java_com_snareofglory_acidx_next_Core_ready(JNIEnv*, jclass) { return gCtl && gCtl->ready; }

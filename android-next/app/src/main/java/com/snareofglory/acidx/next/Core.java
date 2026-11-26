@@ -32,6 +32,8 @@ final class Core {
     static native void post(String expr);
     static native boolean ready();
     static native void setForeground(boolean fg);
+    /** the USB MIDI inputs (JSON), answered when the core asks for MIDI access */
+    static native void midiDevices(String json);
 
     static String q(String expr) { return query(expr, 300); }
     static String s(String v) { return JSONObject.quote(v); }

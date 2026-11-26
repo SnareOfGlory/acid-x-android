@@ -28,8 +28,10 @@ import java.nio.charset.StandardCharsets;
 /**
  * ACID-X N: native screens over the ACID-X core. Every frame it collects the core's events (toasts, "state changed")
  * and the running step; when something changed it re-reads what the screens draw. ⋮ opens SOUND & PROJECT.
+ * The tab bar switches the lower half: JAM (grid + lane knobs), TB (TB-03 programming, full screen), MIX, PADS, FX, XY,
+ * LOOPS (moments + kick bank). Those screens are panels the core describes (web/panels.js), drawn by PanelView.
  */
-public class MainActivity extends Activity implements JamView.Host, KnobsView.Host, BarsView.Host, Choreographer.FrameCallback {
+public class MainActivity extends Activity implements JamView.Host, KnobsView.Host, BarsView.Host, PanelView.Host, Choreographer.FrameCallback {
     private static final int REQ_LOAD = 7;
     private BarsView bars;
     private JamView jam;
@@ -44,6 +46,12 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private JSONObject waves = new JSONObject();
     private boolean recording;
     private MenuButtons.Btn saw1, sqr1, saw2, sqr2, rec;
+    private PanelView panel, tabs;
+    private LinearLayout col;
+    private String tab = "jam";
+    private boolean panelDirty = true, tabsDirty = true, wasReady, playing;
+    private long panelAt;
+    private Midi midi;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -53,14 +61,21 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setBackgroundColor(Ui.BG);
 
-        LinearLayout col = new LinearLayout(this);
+        col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         bars = new BarsView(this, this);
         jam = new JamView(this, this);
         knobs = new KnobsView(this, this, laneBinding);
+        panel = new PanelView(this, this);
+        tabs = new PanelView(this, this);
+        tabs.name = "tabs";
         col.addView(bars, new LinearLayout.LayoutParams(-1, (int) Ui.dp(124)));
         col.addView(jam, new LinearLayout.LayoutParams(-1, 0, 1f));
         col.addView(knobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(196)));
+        col.addView(panel, new LinearLayout.LayoutParams(-1, (int) Ui.dp(280)));
+        col.addView(tabs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(50)));
+        panel.setVisibility(View.GONE);
+        midi = new Midi(getApplicationContext());
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -92,9 +107,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         hideSystemBars();
 
         new Thread(() -> {
-            String[] scripts = new String[8];
-            String[] names = {"prelude.js", "shim.js", "app.js", "headless.js"};
-            for (int i = 0; i < 4; i++) { scripts[2 * i] = names[i]; scripts[2 * i + 1] = asset("js/" + names[i]); }
+            String[] names = asset("js/scripts.txt").trim().split("\\s+");
+            String[] scripts = new String[2 * names.length];
+            for (int i = 0; i < names.length; i++) { scripts[2 * i] = names[i]; scripts[2 * i + 1] = asset("js/" + names[i]); }
             File store = new File(getFilesDir(), "store");
             if (!store.exists()) store.mkdirs();
             Core.start(store.getAbsolutePath(), scripts);
@@ -165,7 +180,54 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
 
     @Override public void openMenu() { menu.setVisibility(View.VISIBLE); menuDirty = true; }
     private void closeMenu() { menu.setVisibility(View.GONE); }
-    @Override public void onBackPressed() { if (menu.getVisibility() == View.VISIBLE) closeMenu(); else super.onBackPressed(); }
+    @Override public void onBackPressed() {
+        if (menu.getVisibility() == View.VISIBLE) closeMenu();
+        else if (!tab.equals("jam")) setTab("jam");
+        else super.onBackPressed();
+    }
+
+    // ---- tabs and panels ----
+    @Override public void local(String cmd) { if (cmd.startsWith("tab:")) setTab(cmd.substring(4)); }
+
+    private void setTab(String t) {
+        tab = t;
+        Core.post("NATIVE.tab(" + Core.s(t) + ")");
+        tabsDirty = true;
+        boolean isJam = t.equals("jam");
+        knobs.setVisibility(isJam ? View.VISIBLE : View.GONE);
+        if (isJam) { panel.setVisibility(View.GONE); jam.setVisibility(View.VISIBLE); refreshTabs(); return; }
+        panel.name = t;
+        try { panel.setSpec(new JSONObject(Core.q("NATIVE.panel(" + Core.s(t) + ")"))); } catch (Exception ignored) {}
+        boolean full = panel.spec != null && panel.spec.optBoolean("full");
+        jam.setVisibility(full ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams lp;
+        if (full) lp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        else {
+            int avail = col.getHeight() > 0 ? col.getHeight() - col.getPaddingTop() - col.getPaddingBottom() - (int) Ui.dp(124 + 50) : (int) Ui.dp(600);
+            lp = new LinearLayout.LayoutParams(-1, Math.min(panel.preferredHeight(), (int) (avail * .62f)));
+        }
+        panel.setLayoutParams(lp);
+        panel.setVisibility(View.VISIBLE);
+        panelAt = 0;
+        refreshTabs();
+    }
+
+    private void refreshTabs() {
+        tabsDirty = false;
+        try { tabs.setSpec(new JSONObject(Core.q("NATIVE.panel('tabs')"))); } catch (Exception ignored) { tabsDirty = true; }
+    }
+
+    private void refreshPanel(long now) {
+        if (tab.equals("jam") || panel.touching() && now - panelAt < 250) return;
+        if (now - panelAt < 70) return;
+        panelAt = now;
+        panelDirty = false;
+        try {
+            String r = Core.q("NATIVE.panel(" + Core.s(tab) + ")");
+            if (r == null || r.equals("null")) { panelDirty = true; return; }
+            panel.setSpec(new JSONObject(r));
+        } catch (Exception ignored) { panelDirty = true; }
+    }
 
     private void pickProject() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -208,7 +270,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     }
 
     // ---- hosts ----
-    @Override public void action(String js) { Core.post(js); dirty = true; menuDirty = true; }
+    @Override public void action(String js) { Core.post(js); dirty = true; menuDirty = true; panelDirty = true; }
     @Override public void selectLane(String t) { lane = t; jam.selected = t; dirty = true; Core.post("selectStepForEdit(" + Core.s(t) + ",0)"); }
     @Override public void knobsChanged(KnobsView v) { knobsDirty = v; }
 
@@ -225,12 +287,16 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 if (e == null) continue;
                 String type = e.optString("type");
                 if (type.equals("toast") || type.equals("error")) showToast(e.optString("text"), e.optInt("ms", 2200));
-                else { dirty = true; menuDirty = true; }
+                else { dirty = true; menuDirty = true; panelDirty = true; }
             }
             JSONObject ph = fr.optJSONObject(1);
             JSONObject idx = ph == null ? null : ph.optJSONObject("indices");
-            if (!same(idx, jam.playhead)) { jam.playhead = idx; jam.invalidate(); }
+            if (!same(idx, jam.playhead)) { jam.playhead = idx; jam.invalidate(); panel.playhead = idx; if (tab.equals("tb")) panel.invalidate(); }
             if (!fr.optBoolean(2)) return;
+            if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); }
+            long now = System.currentTimeMillis();
+            if (tabsDirty) refreshTabs();
+            if (panelDirty || playing && now - panelAt > 300) refreshPanel(now);
             if (knobsDirty != null) { KnobsView v = knobsDirty; knobsDirty = null; v.knobs = new JSONArray(Core.q(v.binding.query())); v.invalidate(); }
             if (dirty) refresh();
             if (menuDirty && menu.getVisibility() == View.VISIBLE) refreshMenu();
@@ -247,6 +313,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         JSONObject o = new JSONObject(r);
         JSONObject j = o.optJSONObject("jam");
         jam.jam = j; jam.labels = o.optJSONObject("labels"); jam.invalidate();
+        playing = j != null && j.optBoolean("playing");
         bars.jam = j; bars.bank = o.optJSONArray("bank"); bars.pending = o.isNull("pending") ? -1 : o.optInt("pending", -1); bars.invalidate();
         knobs.knobs = o.optJSONArray("knobs"); knobs.invalidate();
     }

@@ -29,6 +29,12 @@ engine commands as the page does in Chrome (same events, values and relative tim
 ## Status
 - Pass 1 (build 5): JAM screen. Build 6: ⋮ SOUND & PROJECT menu (echo/space/rave chain/master knobs, 303 + TB 2 wave,
   project save/load — LOAD imports an ACID-X project file, samples stay behind for now —, master recording), THROW on the TB knob strips.
+- Build 7 (pass 2): tab bar JAM · TB · MIX · PADS · FX · XY · LOOPS. TB = TB-03 programming (pitch/time/trans, dice,
+  big knobs, last step, moments); MIX = console (8 fader pages, M/S on bar, echo/space throws, dry all); PADS = drums
+  (velocity, repeat rolls) and 303 / TB 2 keys (accent, slide) with REC / undo take / clear; FX = 8 macros + 4 quick
+  effects (hold / latch, type per slot); XY = 4 modes with snap back; LOOPS = moments (tap, hold = save/reset/clear,
+  bar / 4 bars, rise, gap) + kick bank. USB MIDI controllers play and control the core (same mapping as ACID-X).
+  The screens are panels described by web/panels.js and drawn by PanelView.java.
 
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),

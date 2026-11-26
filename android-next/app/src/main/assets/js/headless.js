@@ -18,6 +18,7 @@
 
   G.NATIVE = {
     ready: false,
+    __dirty(what) { emit('dirty', { what }); },
     /* toasts, status lines, errors and redraw hints since the last call */
     events() { return EV.splice(0); },
     /* what the JAM screen draws */
@@ -112,5 +113,7 @@
     try { if (G.__acidNative && G.__acidNative.patchEngine) G.__acidNative.patchEngine(engine); } catch (e) { console.error(e); }
     G.NATIVE.ready = true;
     emit('ready');
+    // USB MIDI needs no permission here: connect at once; controllers plugged in later are picked up by themselves
+    try { if (typeof midiConnect === 'function' && navigator.requestMIDIAccess) await midiConnect(false); } catch (e) { console.error(e); }
   })().catch(e => { console.error(e); emit('error', { text: 'boot: ' + ((e && e.message) || e) }); });
 })();

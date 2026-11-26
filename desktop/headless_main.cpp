@@ -62,7 +62,12 @@ int main(int argc, char** argv) {
   acid::JsHost js(&br);
   if (std::getenv("RANDCONST")) js.eval("Math.random=()=>0.5;", "rand");
   if (const char* seed = std::getenv("SEED")) js.eval(std::string("{let x=") + seed + ">>>0||1;Math.random=()=>{x^=x<<13;x>>>=0;x^=x>>>17;x^=x<<5;x>>>=0;return x/4294967296;};}", "seed");
-  for (const char* f : {"prelude.js", "shim.js", "app.js", "headless.js"}) {
+  std::vector<std::string> files;
+  { std::string l = readFile(dir + "/scripts.txt"); size_t a = 0, b;
+    while ((b = l.find('\n', a)) != std::string::npos) { if (b > a) files.push_back(l.substr(a, b - a)); a = b + 1; }
+    if (files.empty()) files = {"prelude.js", "shim.js", "app.js", "headless.js"}; }
+  for (const std::string& fs : files) {
+    const char* f = fs.c_str();
     std::string src = readFile(dir + "/" + f);
     if (src.empty()) { std::fprintf(stderr, "missing %s\n", f); return 1; }
     if (!js.eval(src, f)) { std::fprintf(stderr, "failed in %s\n", f); return 1; }
@@ -70,6 +75,13 @@ int main(int argc, char** argv) {
   // let boot finish (loadState is async)
   for (int i = 0; i < 50; i++) { br.vtMs += 1; js.runTimers(); }
   std::fprintf(stderr, "ready=%s\n", js.call("NATIVE.ready").c_str());
+  if (const char* d = std::getenv("DUMP")) {  // "file=expr;;file=expr": writes each result (JSON) to its file
+    std::string all = d; size_t a = 0;
+    while (a < all.size()) { size_t b = all.find(";;", a); if (b == std::string::npos) b = all.size();
+      std::string e = all.substr(a, b - a); size_t eq = e.find('=');
+      if (eq != std::string::npos) { std::string out = js.call(e.substr(eq + 1)); if (FILE* f = std::fopen(e.substr(0, eq).c_str(), "w")) { std::fputs(out.c_str(), f); std::fclose(f); } }
+      a = b + 2; }
+  }
   if (const char* ex = std::getenv("EXPRS")) {  // ';;'-separated expressions to try after boot
     std::string all = ex; size_t a = 0;
     while (a <= all.size()) { size_t b = all.find(";;", a); if (b == std::string::npos) b = all.size();

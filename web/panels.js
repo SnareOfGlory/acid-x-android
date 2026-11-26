@@ -1,0 +1,293 @@
+/* ACID-X N: the play screens (TB, MIX, PADS, FX, XY, LOOPS and the tab bar), described as panels.
+ * NATIVE.panel(name) returns { cols, rows: [dp | 0 = share of the rest], full?, items: [...] } and one native view
+ * (PanelView.java) draws any panel and sends its touches back as the JavaScript written in the items.
+ * Every button calls the app's own functions, so these screens do what the ACID-X dock and TB mode do.
+ * Item types:
+ *   btn   {r:[col,row,w,h], label, sub, hue, on, dim, blink, style, tap, hold}
+ *   pad   {r, label, sub, hue, split, latch, down:'..{pid}..{y}..', up:'..{pid}..'}       (multi-touch)
+ *   fader {r, id, label, hue, min, max, def, value, text, set:'..{v}..', done}             (vertical, relative drag)
+ *   knob  {r, id, label, hue, min, max, def, value, text, set, done}
+ *   xy    {r, x, y, hue, label, down:'..{x}..{y}..', move, up}
+ *   cells {r, wrap, ph, cells:[{text, on, acc, sld, cur, off, dim}], tap:'..{i}..'}
+ *   text  {r, text, hue, size, align}
+ * An action that starts with '@' is for the native side itself (for example '@tab:mix'). */
+(function () {
+  'use strict';
+  const G = globalThis;
+  const UI = { tab: 'jam', momMenu: null, xySnap: true, xy: { x: .5, y: .5 }, qfxHeld: {} };
+  const QFX_TYPES = ['roll', 'slip', 'gate', 'filter', 'reverb', 'delay', 'flange', 'phaser'];
+  const QFX_DEF = ['roll', 'filter', 'reverb', 'delay'];
+  const XY_MODES = [['kaoss', 'KAOSS', 'X = echo + reso · Y = filter + space'], ['filter', 'FILTER', 'X = high-pass + reso · Y = filter'], ['break', 'BREAK', 'Y = drums down · X/Y = echo / space throws'], ['acid', 'ACID', 'X = drive · Y = filter']];
+  const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+  const lset = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const q = JSON.stringify;
+  const hue = t => (TRACK_HUE && TRACK_HUE[t]) || '#b8ff00';
+  const ACID = '#b8ff00', RED = '#ff3b5b', YEL = '#ffd23f', TXT = '#e8e8ec', DIM = '#a0a0aa';
+  const B = (r, label, tap, o) => Object.assign({ t: 'btn', r, label, tap }, o || {});
+  const T = (r, text, o) => Object.assign({ t: 'text', r, text }, o || {});
+
+  // stand-ins for the page's selects the quick effects and the XY pad read
+  function boot() {
+    let saved = []; try { saved = JSON.parse(ls('acidx.nqfx', '[]')) || []; } catch (e) {}
+    for (let i = 1; i <= 4; i++) {
+      $('qfx' + i + '-type').value = QFX_TYPES.includes(saved[i - 1]) ? saved[i - 1] : QFX_DEF[i - 1];
+      $('qfx' + i + '-div').value = '8';
+    }
+    const m = ls('acidx.nxy', 'kaoss');
+    $('xy-mode').value = XY_MODES.some(x => x[0] === m) ? m : 'kaoss';
+    UI.xySnap = ls('acidx.nxySnap', '1') !== '0';
+    if (!['drums', 'bass', 'tb2'].includes(KEYS.voice)) KEYS.voice = 'bass';
+  }
+
+  // ---------------- tab bar ----------------
+  function tabs() {
+    const L = [['jam', 'JAM'], ['tb', 'TB'], ['mix', 'MIX'], ['pads', 'PADS'], ['fx', 'FX'], ['xy', 'XY'], ['loops', 'LOOPS']];
+    return { cols: L.length, rows: [0], items: L.map(([id, l], i) => B([i, 0, 1, 1], l, '@tab:' + id, { on: UI.tab === id, style: 'tab' })) };
+  }
+
+  // ---------------- MIX: the console ----------------
+  function mix() {
+    const page = (typeof CON !== 'undefined' && CON.page) || 'level', r = APP.runtime, pm = r.pendingMix, S = APP.state, items = [];
+    CON_PAGES.forEach(([id, l], i) => items.push(B([i * 14 / 8, 0, 14 / 8, 1], l, 'NATIVE.conPage(' + q(id) + ')', { on: id === page, style: 'chip' })));
+    TRACK_ORDER.forEach((t, j) => {
+      const sp = conSpec(t, page), v = sp.get();
+      items.push({ t: 'fader', r: [2 * j, 1, 2, 1], id: 'mix.' + t + '.' + page, label: DOCK_NAMES[t].toUpperCase(), hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v), set: 'NATIVE.conSet(' + q(t) + ',{v})', done: 'commit(false)' });
+      const mPend = pm && t in pm.mutes, sPend = pm && t in pm.solos;
+      items.push(B([2 * j, 2, 1, 1], 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED }));
+      items.push(B([2 * j + 1, 2, 1, 1], 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL }));
+      for (const [k, l, c] of [['echo', 'ECHO', 0], ['space', 'SPACE', 1]])
+        items.push({ t: 'pad', r: [2 * j + c, 3, 1, 1], label: l, hue: hue(t), latch: true, style: 'small', down: 'NATIVE.throwSend(' + q(t) + ',' + q(k) + ',true)', up: 'NATIVE.throwSend(' + q(t) + ',' + q(k) + ',false)' });
+    });
+    const vol = S.params.fx.vol;
+    items.push({ t: 'fader', r: [12, 1, 2, 1], id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' });
+    items.push(B([12, 2, 2, 1], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
+    items.push(B([12, 3, 2, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
+    return { cols: 14, rows: [34, 0, 34, 36], flex: 176, items, hint: CON_HINT[page] || '' };
+  }
+
+  // ---------------- PADS: drums, 303 and TB 2 keys, REC ----------------
+  function pads() {
+    const v = KEYS.voice === 'tb2' || KEYS.voice === 'drums' ? KEYS.voice : 'bass', dr = v === 'drums', items = [];
+    [['drums', 'DRUMS'], ['bass', '303'], ['tb2', 'TB 2']].forEach(([id, l], i) => items.push(B([i * 2.5, 0, 2.5, 1], l, 'NATIVE.padVoice(' + q(id) + ')', { on: v === id, hue: id === 'drums' ? '#ff7a45' : hue(id === 'tb2' ? 'acid2' : 'bass') })));
+    items.push(B([7.5, 0, 2, 1], 'SNAP', 'NATIVE.padSnap()', { on: !!APP.state.stab.snap, style: 'chip' }));
+    items.push(B([9.5, 0, 2.5, 1], KEYS.rec ? '● REC ON' : '● REC', 'NATIVE.padRec()', { on: KEYS.rec, hue: RED }));
+    if (dr) {
+      items.push(T([0, 1, 1.8, 1], 'REPEAT', { size: 9.5 }));
+      [[0, 'OFF'], [8, '1/8'], [16, '1/16'], [32, '1/32']].forEach(([n, l], i) => items.push(B([1.8 + i * 1.55, 1, 1.55, 1], l, 'NATIVE.padRep(' + n + ')', { on: KEYS.rep === n, style: 'chip' })));
+    } else {
+      items.push(B([0, 1, 1.4, 1], '−', 'NATIVE.padOct(-1)', { style: 'chip' }));
+      items.push(T([1.4, 1, 1.8, 1], 'OCT ' + (KEYS.oct > 0 ? '+' : '') + KEYS.oct, { align: 'c', size: 10.5 }));
+      items.push(B([3.2, 1, 1.4, 1], '+', 'NATIVE.padOct(1)', { style: 'chip' }));
+      items.push(T([4.7, 1, 3.3, 1], 'TOP HALF = ACCENT · HOLD + NEXT = SLIDE', { size: 7.5, hue: DIM, wrap: true }));
+    }
+    items.push(B([8, 1, 2, 1], 'UNDO TAKE', 'playUndoTake()', { style: 'chip', dim: !(PLAY.take && PLAY.take.dirty) }));
+    items.push(B([10, 1, 2, 1], 'CLEAR', 'playClear()', { style: 'chip', hue: RED }));
+    const pad = (k, r, label, sub, h, split) => items.push({ t: 'pad', r, label, sub, hue: h, split, down: 'NATIVE.padDown(' + k + ',{pid},{y})', up: 'NATIVE.padUp({pid})' });
+    if (dr) {
+      DRUM_PADS.forEach((d, k) => pad(k, k < 3 ? [k * 4, 2, 4, 1] : [(k - 3) * 6, 3, 6, 1], d.label, KEYS.rep ? 'HOLD = ROLL 1/' + KEYS.rep : 'HIT HIGH = HARDER', hue(d.t), 0));
+    } else {
+      const ks = keyNotes(), h = hue(v === 'tb2' ? 'acid2' : 'bass');
+      for (let k = 0; k < 8; k++) pad(k, [(k % 4) * 3, k < 4 ? 3 : 2, 3, 1], noteName(ks[k].n), k === 0 ? 'ROOT' : '', h, .45);
+    }
+    const midi = (typeof MX !== 'undefined' && MX.names && MX.names.length) ? 'MIDI: ' + MX.names.join(', ').toUpperCase() : 'MIDI: plug a USB keyboard or controller in (OTG) and it plays these pads';
+    items.push(T([0, 4, 12, 1], midi, { size: 8.5, hue: MX && MX.names && MX.names.length ? ACID : DIM }));
+    return { cols: 12, rows: [36, 34, 0, 0, 20], flex: 150, items };
+  }
+
+  // ---------------- FX: macros + quick effects ----------------
+  function fx() {
+    const r = APP.runtime, items = [];
+    items.push(T([0, 0, 8, 1], 'MACROS · tap on / off', { size: 9.5 }));
+    items.push(B([8, 0, 4, 1], 'BAR SYNC', 'NATIVE.macroSync()', { on: !!r.macroSync, style: 'chip' }));
+    MACROS.forEach((m, i) => items.push(B([(i % 4) * 3, 1 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: r.macro && r.macro.active === m, blink: r.pendingMacro === m, hue: ACID })));
+    items.push(T([0, 3, 8, 1], 'QUICK FX · hold, double-tap to latch', { size: 9.5 }));
+    items.push(B([8, 3, 4, 1], engine.abOriginal ? 'BACK TO NEW' : 'HEAR ORIGINAL', 'NATIVE.hearOriginal()', { on: !!engine.abOriginal, style: 'chip' }));
+    for (let i = 1; i <= 4; i++) {
+      const ty = $('qfx' + i + '-type').value, dv = $('qfx' + i + '-div').value;
+      items.push({ t: 'pad', r: [(i - 1) * 3, 4, 3, 1], label: ty.toUpperCase() + (['roll', 'slip', 'gate'].includes(ty) ? ' 1/' + dv : ''), hue: '#3fd0e6', latch: true, down: 'NATIVE.qfxDown(' + i + ')', up: 'NATIVE.qfxUp(' + i + ')' });
+      items.push(B([(i - 1) * 3, 5, 3, 1], 'CHANGE ›', 'NATIVE.qfxNext(' + i + ')', { style: 'chip' }));
+    }
+    return { cols: 12, rows: [24, 48, 48, 24, 60, 30], items };
+  }
+
+  // ---------------- XY pad ----------------
+  function xy() {
+    const mode = $('xy-mode').value || 'kaoss', items = [];
+    XY_MODES.forEach(([id, l], i) => items.push(B([i * 2, 0, 2, 1], l, 'NATIVE.xyMode(' + q(id) + ')', { on: mode === id, style: 'chip' })));
+    items.push(B([8, 0, 4, 1], 'SNAP BACK', 'NATIVE.xySnapT()', { on: UI.xySnap, style: 'chip' }));
+    const d = XY_MODES.find(x => x[0] === mode);
+    items.push({ t: 'xy', r: [0, 1, 12, 1], x: UI.xy.x, y: UI.xy.y, hue: ACID, label: d ? d[2] : '', down: 'NATIVE.xyDown({x},{y})', move: 'NATIVE.xyMove({x},{y})', up: 'NATIVE.xyUp()' });
+    items.push(T([0, 2, 12, 1], UI.xySnap ? 'SNAP BACK on: the sound returns when you let go' : 'SNAP BACK off: the sound stays where you leave it', { size: 8.5, hue: DIM }));
+    return { cols: 12, rows: [36, 0, 18], flex: 220, items };
+  }
+
+  // ---------------- LOOPS: moments + kick bank ----------------
+  function loops() {
+    const S = APP.state, r = APP.runtime, ms = S.moments || [], items = [];
+    items.push(T([0, 0, 15, 1], 'MOMENTS · tap = switch on the next ' + (MOM.q === 64 ? '4 bars' : 'bar') + ' · hold = save', { size: 9.5 }));
+    MOMENT_NAMES.forEach((n, i) => {
+      const m = ms[i], pend = r.pendingMoment && r.pendingMoment.i === i;
+      items.push(B([i * 3, 1, 3, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', sub: pend ? 'QUEUED' : m ? (m.pattern != null ? 'P' + (m.pattern + 1) : 'SET') : 'empty', on: !!m && !pend && momentMatches(m), blink: pend, dim: !m, hue: ACID }));
+    });
+    const mm = UI.momMenu;
+    if (mm != null && ms[mm]) {
+      const m = ms[mm];
+      items.push(T([0, 2, 3, 1], MOMENT_NAMES[mm] + (m.pattern != null ? ' · P' + (m.pattern + 1) : ''), { size: 10, hue: ACID }));
+      items.push(B([3, 2, 3.5, 1], 'SAVE SOUND', 'NATIVE.momDo("save")', { style: 'chip' }));
+      items.push(B([6.5, 2, 3.5, 1], 'RESET PART', 'NATIVE.momDo("reset")', { style: 'chip' }));
+      items.push(B([10, 2, 3, 1], 'CLEAR', 'NATIVE.momDo("clear")', { style: 'chip', hue: RED }));
+      items.push(B([13, 2, 2, 1], '✕', 'NATIVE.momDo(null)', { style: 'chip' }));
+    } else {
+      items.push(T([0, 2, 2, 1], 'ON THE', { size: 9.5 }));
+      items.push(B([2, 2, 3, 1], 'BAR', 'NATIVE.momQ(16)', { on: MOM.q !== 64, style: 'chip' }));
+      items.push(B([5, 2, 3, 1], '4 BARS', 'NATIVE.momQ(64)', { on: MOM.q === 64, style: 'chip' }));
+      items.push(B([8.5, 2, 3, 1], 'RISE', 'NATIVE.momTog("rise")', { on: !!MOM.rise, style: 'chip' }));
+      items.push(B([11.5, 2, 3.5, 1], 'GAP', 'NATIVE.momTog("gap")', { on: !!MOM.gap, style: 'chip' }));
+    }
+    const kb = S.kickBank, act = kb.active, pk = r.pendingKick;
+    items.push(T([0, 3, 11, 1], 'KICK BANK · while playing it changes on the next beat', { size: 9.5 }));
+    items.push(B([11, 3, 4, 1], 'PREVIEW', 'NATIVE.kickPreview()', { style: 'chip' }));
+    items.push(B([0, 4, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
+    ['build', 'drop'].forEach((role, ri) => kb.patches.filter(k => k.role === role).forEach((k, i) =>
+      items.push(B([3 + i * 3, 4 + ri, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name, on: act === k.id, blink: pk === k.id, hue: '#ff7a45' }))));
+    return { cols: 15, rows: [22, 60, 34, 24, 46, 46], items };
+  }
+
+  // ---------------- TB: TB-03 style programming ----------------
+  function tb() {
+    const p = tbEnsure(), tbv = p[tbK()], lane = p[tbL()], syn = tbSyn(), items = [], mode = TB.mode, L = tbL();
+    items.push(B([0, 0, 2.5, 1], 'TB 1', 'tbSetTarget(1)', { on: TB.target === 1, hue: hue('bass') }));
+    items.push(B([2.5, 0, 2.5, 1], 'TB 2', 'tbSetTarget(2)', { on: TB.target === 2, hue: hue('acid2') }));
+    const tr = APP.runtime.tbTr || 0, pend = APP.runtime.tbTrPending;
+    [['pitch', 'PITCH'], ['time', 'TIME'], ['trans', tr || pend != null ? 'TRANS ' + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + (pend != null ? '…' : '') : 'TRANS']]
+      .forEach(([id, l], i) => items.push(B([5.2 + i * 3, 0, 3, 1], l, 'NATIVE.tbMode(' + q(id) + ')', { on: mode === id, hue: ACID })));
+    items.push(B([14.4, 0, 1.6, 1], syn.wave === 'square' ? 'SQR' : 'SAW', 'NATIVE.tbWave()', { style: 'chip' }));
+    const h = hue(L), K = [['cutoff', 'CUTOFF', 35], ['res', 'RESO', 82], ['env', 'ENV MOD', 64], ['decay', 'DECAY', 44], ['accent', 'ACCENT', 72], ['drive', 'DRIVE', 28]];
+    K.forEach(([k, l, d], i) => items.push({ t: 'knob', r: [i * 16 / 6, 1, 16 / 6, 1], id: 'tb.' + L + '.' + k, label: l, hue: h, min: 0, max: 100, def: d, value: syn[k], text: String(Math.round(syn[k])), set: 'NATIVE.tbKnob(' + q(k) + ',{v})', done: 'commit(false)' }));
+    const echo = activeMix()[L].echo || 0, sw = APP.state.params.clock.swing || 0, last = APP.state.params.engine.poly[L] || C.NS;
+    items.push({ t: 'knob', r: [0, 2, 16 / 6, 1], id: 'tb.' + L + '.echo', label: 'ECHO', hue: h, min: 0, max: 100, def: 0, value: echo, text: echo ? String(Math.round(echo)) : 'OFF', set: 'NATIVE.tbKnob("echo",{v})', done: 'commit(false)' });
+    items.push({ t: 'knob', r: [16 / 6, 2, 16 / 6, 1], id: 'tb.swing', label: 'SHUFFLE', hue: h, min: 0, max: 100, def: 0, value: sw, text: String(Math.round(sw)), set: 'NATIVE.tbKnob("swing",{v})', done: 'commit(false)' });
+    items.push({ t: 'knob', r: [32 / 6, 2, 16 / 6, 1], id: 'tb.' + L + '.last', label: 'LAST STEP', hue: h, min: 2, max: C.NS, def: C.NS, value: last, text: String(Math.round(last)), set: 'NATIVE.tbKnob("last",{v})', done: 'commit(false)' });
+    items.push(B([8.2, 2, 2.6, 1], 'DICE RHYTHM', 'tbDiceTime()', { style: 'chip', sub: 'keeps notes' }));
+    items.push(B([10.8, 2, 2.6, 1], 'DICE ACC/SL', 'tbDiceMods()', { style: 'chip', sub: 'accents, slides' }));
+    items.push(B([13.4, 2, 2.6, 1], 'UNDO', 'NATIVE.tbUndo()', { style: 'chip' }));
+    // the pattern as it plays: 32 steps
+    const lastStep = APP.state.params.engine.poly[L] || patStepCount(p);
+    items.push({ t: 'cells', r: [0, 3, 16, 2], wrap: 16, ph: L, tap: 'NATIVE.tbTimeCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const s = lane[i], t = tbv.time[i]; return { text: t === 'note' && s && s.on ? noteName(s.n) : t === 'tie' && s && s.on ? '—' : '·', on: !!(s && s.on), acc: !!(s && s.on && s.a), sld: !!(s && s.on && s.s), cur: mode === 'time' && TB.tcur === i, off: i >= lastStep }; }) });
+    if (mode === 'pitch') {
+      items.push({ t: 'cells', r: [0, 5, 16, 1], wrap: 16, tap: 'NATIVE.tbPitchCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const e = tbv.pitch[i]; return { text: e ? noteName(e.n) : '', on: !!e, acc: !!(e && e.a), sld: !!(e && e.s), cur: TB.pcur === i, dim: !e, off: i > Math.max(tbv.pitch.length, TB.pcur) }; }) });
+      const ln = tbLastNote();
+      [['DOWN', 'tbMod("down")', TB.oct < 0], ['UP', 'tbMod("up")', TB.oct > 0], ['ACCENT', 'tbMod("a")', !!(ln && ln.a)], ['SLIDE', 'tbMod("s")', !!(ln && ln.s)], ['BACK', 'tbBack()', false], ['CLEAR', 'tbClear()', false]]
+        .forEach(([l, js, on], i) => items.push(B([i * 16 / 6, 6, 16 / 6, 1], l, js, { on, style: 'chip', hue: l === 'CLEAR' ? RED : l === 'SLIDE' ? '#b98cff' : ACID })));
+    } else if (mode === 'trans') {
+      items.push(B([0, 6, 3, 1], 'DOWN', 'tbMod("down")', { on: TB.oct < 0, style: 'chip' }));
+      items.push(B([3, 6, 3, 1], 'UP', 'tbMod("up")', { on: TB.oct > 0, style: 'chip' }));
+      items.push(T([6, 6, 6, 1], (pend != null ? 'NEXT BAR: ' : '') + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + ' ST', { align: 'c', size: 13, hue: ACID }));
+      items.push(B([12, 6, 4, 1], 'RESET', 'NATIVE.tbTransReset()', { style: 'chip' }));
+    } else {
+      items.push(B([0, 6, 8, 1], 'BACK', 'tbBack()', { style: 'chip' }));
+      items.push(B([8, 6, 8, 1], 'CLEAR', 'tbClear()', { style: 'chip', hue: RED }));
+    }
+    if (mode === 'time') {
+      items.push(B([0, 7, 6, 1], 'NOTE', 'tbTime("note")', { hue: h, style: 'big' }));
+      items.push(B([6, 7, 5, 1], 'TIE', 'tbTime("tie")', { hue: '#b98cff', style: 'big' }));
+      items.push(B([11, 7, 5, 1], 'REST', 'tbTime("rest")', { hue: DIM, style: 'big' }));
+    } else {
+      let wi = 0;
+      const whites = [], blacks = [];
+      for (const [name, semi, black] of TB_KEYS) {
+        if (black) blacks.push(B([wi * 2 - .66, 7, 1.32, .6], name, 'tbKey(' + semi + ')', { style: 'key-b' }));
+        else { whites.push(B([wi * 2, 7, 2, 1], name, 'tbKey(' + semi + ')', { style: 'key-w' })); wi++; }
+      }
+      items.push(...whites, ...blacks);
+    }
+    const notes = tbv.time.filter(t => t === 'note').length;
+    const hint = mode === 'trans' ? 'TRANS: tap a key to play the whole line in that key (C = as written). While running it changes on the next bar.'
+      : mode === 'pitch' ? (TB.pcur >= tbv.pitch.length ? 'Next: note ' + (tbv.pitch.length + 1) + '. ' : 'Replacing note ' + (TB.pcur + 1) + ' of ' + tbv.pitch.length + '. ') + 'Play notes in order; ACCENT, SLIDE, UP and DOWN change the note you just played. Then TIME.'
+        : 'Step ' + (TB.tcur + 1) + '. ' + notes + ' NOTE step' + (notes === 1 ? '' : 's') + ' use ' + tbv.pitch.length + ' note' + (tbv.pitch.length === 1 ? '' : 's') + (tbv.pitch.length && notes > tbv.pitch.length ? ' (they repeat)' : '') + '. Tap a step to jump to it.';
+    const ms = APP.state.moments || [], r = APP.runtime;
+    MOMENT_NAMES.forEach((n, i) => { const m = ms[i], pend = r.pendingMoment && r.pendingMoment.i === i;
+      items.push(B([i * 3.2, 8, 3.2, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', on: !!m && !pend && momentMatches(m), blink: pend, dim: !m, style: 'chip' })); });
+    items.push(T([0, 9, 16, 1], hint, { size: 9, hue: DIM, wrap: true }));
+    return { cols: 16, rows: [36, 70, 70, 28, 28, mode === 'pitch' ? 52 : 0.001, 38, 0, 36, 34], full: true, items };
+  }
+
+  const PANELS = { tabs, mix, pads, fx, xy, loops, tb };
+  Object.assign(G.NATIVE, {
+    ui: UI,
+    panel(name) { const f = PANELS[name]; return f ? f() : null; },
+    tab(id) {
+      UI.tab = id;
+      if (id === 'tb') { TB.open = true; const p = tbEnsure(); if (TB.pcur > p[tbK()].pitch.length) TB.pcur = p[tbK()].pitch.length; } else TB.open = false;
+      if (id !== 'loops') UI.momMenu = null;
+    },
+    // MIX
+    conPage(id) { CON.page = id; lset('acidx.conPage', id); },
+    conSet(t, v) { const sp = conSpec(t, CON.page); sp.set(Math.round(Math.max(sp.min, Math.min(sp.max, v)))); },
+    throwSend(t, k, on) { if (on) run(async () => { await ensureAudio(); engine.throwSend(t, k, true); })(); else if (engine.ctx) engine.throwSend(t, k, false); },
+    muteSync() { MOM.sync = !MOM.sync; lset('acidx.muteSync', MOM.sync ? '1' : '0'); if (!MOM.sync && typeof momentFlushMix === 'function') momentFlushMix(); },
+    dryAll() { const m = activeMix(); for (const t of TRACKS) { m[t].echo = 0; m[t].space = 0; } engine.applyMixer && engine.applyMixer(); commit(false); toast('ALL ECHO AND SPACE OFF · UNDO BRINGS THEM BACK'); },
+    // PADS
+    padVoice(id) { KEYS.voice = id; KEYS.lastIdx = null; keysSave(); if (KEYS.rec) playTakeStart(); },
+    padSnap() { APP.state.stab.snap = !APP.state.stab.snap; saveStateDebounced(); },
+    padRec() { KEYS.rec = !KEYS.rec; KEYS.lastIdx = null; if (KEYS.rec) { playTakeStart(); if (!APP.runtime.isPlaying) toast('PRESS PLAY, THEN PLAY THE PADS TO RECORD'); } },
+    padRep(n) { KEYS.rep = n; keysSave(); },
+    padOct(d) { KEYS.oct = Math.max(-1, Math.min(2, KEYS.oct + d)); },
+    padDown(k, pid, y) { keyDown(k, { pointerId: 'n' + pid, clientX: 1, clientY: 1 + Math.max(0, Math.min(1, y)) * 98 }, PADEL); },
+    padUp(pid) { keyUp({ pointerId: 'n' + pid }); },
+    // FX
+    macroSync() { APP.runtime.macroSync = !APP.runtime.macroSync; },
+    hearOriginal() { engine.abOriginal = !engine.abOriginal; engine.applySound && engine.applySound(); toast(engine.abOriginal ? 'ORIGINAL SOUND (NOT SAVED)' : 'NEW SOUND'); },
+    qfxDown(i) { const req = UI.qfxHeld[i] = (UI.qfxHeld[i] || 0) + 1; _qfxActive[i] = true; run(async () => { await beginQfx(i); if (UI.qfxHeld[i] !== req || !_qfxActive[i]) stopQfx(i); })(); },
+    qfxUp(i) { UI.qfxHeld[i] = (UI.qfxHeld[i] || 0) + 1; stopQfx(i); },
+    qfxNext(i) { const el = $('qfx' + i + '-type'), n = QFX_TYPES[(QFX_TYPES.indexOf(el.value) + 1) % QFX_TYPES.length]; stopQfx(i); el.value = n; lset('acidx.nqfx', JSON.stringify([1, 2, 3, 4].map(j => $('qfx' + j + '-type').value))); },
+    // XY
+    xyMode(m) { $('xy-mode').value = m; lset('acidx.nxy', m); },
+    xySnapT() { UI.xySnap = !UI.xySnap; lset('acidx.nxySnap', UI.xySnap ? '1' : '0'); },
+    xyDown(x, y) {
+      UI.xyN = (UI.xyN || 0) + 1;
+      if (UI.xyN === 1 && UI.xySnap) UI.xyState = { syn: Object.assign({}, APP.state.params.syn), fx: Object.assign({}, APP.state.params.fx), mb: Object.assign({}, activeMix().bass) };
+      run(async () => { await ensureAudio(); NATIVE.xyMove(x, y); })();
+    },
+    xyMove(x, y) { UI.xy = { x, y }; if (engine.ctx) applyXY(x, y); },
+    xyUp() {
+      UI.xyN = Math.max(0, (UI.xyN || 1) - 1); if (UI.xyN) return;
+      const s = UI.xyState; UI.xyState = null;
+      if (s) { Object.assign(APP.state.params.syn, s.syn); Object.assign(APP.state.params.fx, s.fx); Object.assign(activeMix().bass, s.mb); if (engine.ctx) { engine.updateParams(); engine.applyMixer && engine.applyMixer(); } }
+      xyRelease(); saveStateDebounced();
+    },
+    // LOOPS
+    momGo(i) { UI.momMenu = null; run(async () => { momentGo(i); })(); },
+    momHold(i) { if ((APP.state.moments || [])[i]) UI.momMenu = i; else { UI.momMenu = null; momentCreate(i); } },
+    momDo(what) { const i = UI.momMenu; UI.momMenu = null; if (i == null || !what) return; ({ save: momentSave, reset: momentReset, clear: momentClear })[what](i); },
+    momQ(n) { MOM.q = n; lset('acidx.momentQ', String(n)); if (APP.runtime.pendingMoment) { APP.runtime.pendingMoment.q = n; momentFxSchedule(); } },
+    momTog(k) { MOM[k] = !MOM[k]; lset('acidx.moment' + k[0].toUpperCase() + k.slice(1), MOM[k] ? '1' : '0'); toast(k === 'rise' ? (MOM.rise ? 'RISE ON: A RISER BUILDS WHILE A MOMENT COUNTS DOWN' : 'RISE OFF') : (MOM.gap ? 'GAP ON: ONE BEAT OF SILENCE BEFORE A MOMENT LANDS' : 'GAP OFF')); momentFxSchedule(); },
+    kickTap(id) {
+      const r = APP.runtime, kb = APP.state.kickBank; r.bankAuditionId = id;
+      if (r.isPlaying) { r.pendingKick = id; if (r.mode === 'song') kb.followSong = false; toast(id.toUpperCase() + ' QUEUED FOR NEXT BEAT'); }
+      else { kb.active = id; run(auditionKick)(); }
+      commit(false);
+    },
+    kickPreview() { run(auditionKick)(); },
+    // TB
+    tbMode(m) { TB.mode = m; },
+    tbWave() { const s = tbSyn(); s.wave = s.wave === 'square' ? 'sawtooth' : 'square'; engine.updateParams && engine.updateParams(); commit(false); },
+    tbKnob(k, v) {
+      const L = tbL(), n = Math.round(v);
+      if (k === 'echo') { activeMix()[L].echo = Math.max(0, Math.min(100, n)); engine.applyMixer && engine.applyMixer(); }
+      else if (k === 'swing') APP.state.params.clock.swing = Math.max(0, Math.min(100, n));
+      else if (k === 'last') { const x = Math.max(2, Math.min(C.NS, n)); APP.state.params.engine.poly[L] = x >= C.NS ? null : x; }
+      else { tbSyn()[k] = Math.max(0, Math.min(100, n)); engine.updateParams && engine.updateParams(); }
+    },
+    tbTimeCur(i) { TB.tcur = i; TB.mode = 'time'; },
+    tbPitchCur(i) { const p = tbEnsure(); TB.pcur = Math.min(i, p[tbK()].pitch.length); TB.mode = 'pitch'; },
+    tbTransReset() { TB.oct = 0; tbTranspose(0); },
+    tbUndo() { undo(); setTimeout(() => { const p = tbPattern(); p[tbK()] = tbFromLane(p); p[tbS()] = tbHash(p[tbL()].map(s => C.migrateStep(s))); }, 30); }
+  });
+  // a pad element for the app's pad code: hit height is the pad's own 0..1
+  const PADEL = { getBoundingClientRect: () => ({ left: 0, top: 1, width: 100, height: 98, right: 100, bottom: 99 }) };
+  // the page's drawing hooks the play screens would otherwise trigger: here they only say "redraw"
+  for (const n of ['syncDock', 'momentSync', 'renderStabStrip', 'playSync', 'playStrips', 'dirSync', 'gridLabelSync', 'syncSoundUps', 'conSync', 'dmoSync', 'conFaderSync', 'syncStabUI', 'tbTick'])
+    if (typeof G[n] === 'function') G[n] = function () { NATIVE.__dirty && NATIVE.__dirty(n); };
+  boot();
+})();
