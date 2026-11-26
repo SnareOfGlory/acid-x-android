@@ -1,9 +1,10 @@
 """Render single drum hits through the app's own synthDrum, in Chrome (OfflineAudioContext) and natively (shim+mock+replay),
 with Math.random seeded the same way, and compare."""
+import os
 import asyncio, base64, json, subprocess, wave, sys
 import numpy as np
 from playwright.async_api import async_playwright
-ROOT='/home/claude/acidx-android'; APP='/home/claude/android/acidx79.html'; SR=48000
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); APP=ROOT+'/web/acidx.html'; SR=48000
 SEED="window.__seed=(s)=>{let x=s>>>0||1;Math.random=()=>{x^=x<<13;x>>>=0;x^=x>>>17;x^=x<<5;x>>>=0;return x/4294967296;};};"
 HIT = r"""async ([type, ctxKind])=>{
   const p=JSON.parse(JSON.stringify(APP.state.params.drm));

@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(false);
         s.setTextZoom(100);
 
-        web.addJavascriptInterface(new Bridge(this), "AcidNative");
+        web.addJavascriptInterface(new Bridge(this, new Midi(this, web)), "AcidNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {

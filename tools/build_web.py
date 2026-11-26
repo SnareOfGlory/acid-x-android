@@ -9,10 +9,11 @@ out = os.path.join(ROOT, 'android', 'app', 'src', 'main', 'assets', 'acidx', 'in
 
 page = open(src, encoding='utf-8').read()
 shim = open(os.path.join(ROOT, 'web', 'shim.js'), encoding='utf-8').read()
+midi = open(os.path.join(ROOT, 'web', 'midi_android.js'), encoding='utf-8').read()
 assert '<head>' in page and '</body>' in page, 'unexpected page structure'
 assert 'const engine=new AcidAudioEngine' in page, 'engine global not found'
 
-page = page.replace('<head>', '<head>\n<script>/* ACID-X Android: native audio */\n' + shim + '\n</script>', 1)
+page = page.replace('<head>', '<head>\n<script>/* ACID-X Android: native audio */\n' + shim + '\n' + midi + '\n</script>', 1)
 hook = '<script>try{window.__acidNative&&window.__acidNative.patchEngine(engine);}catch(e){console.error(e);}</script>\n'
 i = page.rfind('</body>')
 page = page[:i] + hook + page[i:]

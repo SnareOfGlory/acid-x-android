@@ -18,8 +18,9 @@ import java.io.OutputStream;
 /** window.AcidNative in the page: the audio bridge the shim talks to, plus file saving. */
 final class Bridge {
     private final Activity activity;
+    private final Midi midi;
 
-    Bridge(Activity activity) { this.activity = activity; }
+    Bridge(Activity activity, Midi midi) { this.activity = activity; this.midi = midi; }
 
     @JavascriptInterface public String open(String opts) { return NativeAudio.open(opts); }
     @JavascriptInterface public String cmd(String batch) { return NativeAudio.cmd(batch); }
@@ -28,6 +29,8 @@ final class Bridge {
     @JavascriptInterface public void suspend() { NativeAudio.suspend(); }
     @JavascriptInterface public String analyser(int id, int kind) { return NativeAudio.analyser(id, kind); }
     @JavascriptInterface public String recWav(int id) { return NativeAudio.recWav(id); }
+    @JavascriptInterface public String midiList() { return midi.list(); }
+    @JavascriptInterface public boolean midiAvailable() { return midi.available(); }
 
     /** Saves an exported file to Downloads/ACID-X (Android 10+) or the app's own Downloads folder. */
     @JavascriptInterface

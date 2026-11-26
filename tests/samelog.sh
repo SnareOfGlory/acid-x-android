@@ -1,8 +1,8 @@
 #!/bin/bash
 # usage: samelog.sh <log.jsonl> <sr>  -> native and Chrome render the same log; print residual
 L=$1; SR=${2:-44100}; B=$(basename $L .jsonl)
-/home/claude/acidx-android/desktop/build/replay $L /tmp/sl_${B}_n.wav $SR 0.5 > /tmp/sl_${B}_n.json
-python3 /home/claude/acidx-android/tests/chrome_replay.py $L /tmp/sl_${B}_c.wav $SR 0.5 > /dev/null 2>&1
+$(cd "$(dirname "$0")/.." && pwd)/desktop/build/replay $L /tmp/sl_${B}_n.wav $SR 0.5 > /tmp/sl_${B}_n.json
+python3 $(cd "$(dirname "$0")/.." && pwd)/tests/chrome_replay.py $L /tmp/sl_${B}_c.wav $SR 0.5 > /dev/null 2>&1
 python3 - <<PY
 import wave,numpy as np,json
 def load(f):

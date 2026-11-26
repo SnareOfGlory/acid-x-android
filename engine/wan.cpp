@@ -73,11 +73,20 @@ void Param::cancelAndHold(double t, double now) {
 
 static double evalN(Param& p, std::vector<Ev>& ev, double t, size_t n);
 
+// Where Chrome starts a target (setTargetAtTime): the value at the last sample frame before it, except right after a
+// ramp that ends exactly on the target's own whole frame, where it starts from the ramp's end value.
+static double targetV0(Param& p, std::vector<Ev>& ev, size_t i) {
+  const Ev& e = ev[i];
+  const double f = e.t * p.sr;
+  if (i > 0 && (ev[i - 1].type == 1 || ev[i - 1].type == 2) && ev[i - 1].t == e.t && std::fabs(f - std::round(f)) < 1e-6) return ev[i - 1].v;
+  return evalN(p, ev, (std::ceil(f - 1e-9) - 1) / p.sr, i);
+}
+
 void Param::ensureStart(size_t i) {
   Ev& e = ev[i];
   if (e.has0) return;
   if (e.type == 3) {  // target: starts from the value at the last sample frame before it (as Chrome renders it)
-    e.t0 = e.t; e.v0 = evalN(*this, ev, (std::ceil(e.t * sr - 1e-9) - 1) / sr, i);
+    e.t0 = e.t; e.v0 = targetV0(*this, ev, i);
   } else if (e.type == 1 || e.type == 2) {
     if (i == 0) { e.t0 = e.ct; e.v0 = value; }
     else {
@@ -120,7 +129,7 @@ static double evalN(Param& p, std::vector<Ev>& ev, double t, size_t n) {
         else {
           Ev& pv = ev[i - 1];
           if (pv.type == 3) {
-            if (!pv.has0) { pv.t0 = pv.t; pv.v0 = evalN(p, ev, (std::ceil(pv.t * p.sr - 1e-9) - 1) / p.sr, i - 1); pv.has0 = true; }
+            if (!pv.has0) { pv.t0 = pv.t; pv.v0 = targetV0(p, ev, i - 1); pv.has0 = true; }
             if (nx.ct <= pv.t) { nx.t0 = pv.t; nx.v0 = pv.v0; }
             else { nx.t0 = nx.ct; nx.v0 = pv.v + (pv.v0 - pv.v) * std::exp(-(nx.ct - pv.t) / std::max(1e-9, pv.tau)); }
           } else if (pv.type == 6) { nx.t0 = pv.t + pv.dur; nx.v0 = (pv.curve && !pv.curve->empty()) ? pv.curve->back() : pv.v; }
@@ -142,7 +151,7 @@ static double evalN(Param& p, std::vector<Ev>& ev, double t, size_t n) {
   Ev& pv = ev[i - 1];
   switch (pv.type) {
     case 3: {
-      if (!pv.has0) { pv.t0 = pv.t; pv.v0 = evalN(p, ev, (std::ceil(pv.t * p.sr - 1e-9) - 1) / p.sr, i - 1); pv.has0 = true; }
+      if (!pv.has0) { pv.t0 = pv.t; pv.v0 = targetV0(p, ev, i - 1); pv.has0 = true; }
       if (t > pv.t + 10 * std::max(1e-9, pv.tau)) return pv.v;  // Chrome: reached after 10 time constants
       return pv.v + (pv.v0 - pv.v) * std::exp(-(t - pv.t) / std::max(1e-9, pv.tau));
     }

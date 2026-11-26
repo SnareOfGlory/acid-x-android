@@ -4,7 +4,7 @@ usage: session.py <html> <out.wav> [seconds] [solo] [throttle]"""
 import asyncio, json, os, subprocess, sys
 from playwright.async_api import async_playwright
 
-ROOT = '/home/claude/acidx-android'
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOLO = {
   'all': [], 'drums': ['bass', 'acid2'], 'bass': ['acid2', 'kick', 'snare', 'hat', 'clap'], 'hat': ['bass','acid2','kick','snare','clap'], 'kick': ['bass','acid2','snare','hat','clap'], 'snare': ['bass','acid2','kick','hat','clap'], 'clap': ['bass','acid2','kick','snare','hat'],
 }

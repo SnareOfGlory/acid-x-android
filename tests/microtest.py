@@ -6,7 +6,7 @@ import asyncio, base64, json, os, re, subprocess, sys, wave
 import numpy as np
 from playwright.async_api import async_playwright
 
-ROOT = '/home/claude/acidx-android'
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = '/home/claude/android/acidx79.html'
 SR = 48000
 REPLAY = ROOT + '/desktop/build/replay'

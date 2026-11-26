@@ -1,5 +1,6 @@
 """Compare Chrome and native at one node of a recorded session: the node is routed to the output in both.
 usage: probe.py <log.jsonl> <nodeId> [sr]"""
+import os
 import json, subprocess, sys, wave
 import numpy as np
 lp, node = sys.argv[1], int(sys.argv[2]); sr = sys.argv[3] if len(sys.argv) > 3 else '44100'
@@ -16,7 +17,7 @@ for e in L:
         done = True
 p = f'/tmp/probe_{node}.jsonl'
 open(p, 'w').write('\n'.join(json.dumps(e) for e in out) + '\n')
-R = '/home/claude/acidx-android'
+R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 subprocess.run([R + '/desktop/build/replay', p, f'/tmp/probe_{node}_n.wav', sr, '0.3'], capture_output=True)
 subprocess.run(['python3', R + '/tests/chrome_replay.py', p, f'/tmp/probe_{node}_c.wav', sr, '0.3'], capture_output=True)
 def load(f):
