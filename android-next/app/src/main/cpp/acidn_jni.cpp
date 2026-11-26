@@ -5,6 +5,7 @@
 //   UI      — Java; asks the control thread for what to draw (query) and tells it what was touched (post)
 #include <android/log.h>
 #include <jni.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -193,7 +194,7 @@ class Control {
  public:
   DeviceBridge bridge;
   std::unique_ptr<acid::JsHost> js;
-  std::thread th;
+  pthread_t th{};
   std::mutex m;
   std::condition_variable cv;
   std::deque<std::function<void()>> q;
@@ -203,7 +204,12 @@ class Control {
 
   void start() {
     bridge.onWake = [this] { std::lock_guard<std::mutex> g(m); wakeFlag = true; cv.notify_one(); };
-    th = std::thread([this] { loop(); });
+    // the JavaScript engine needs a deep stack (QuickJS is allowed 4 MB): run it on an 8 MB thread
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 8 * 1024 * 1024);
+    pthread_create(&th, &a, [](void* self) -> void* { static_cast<Control*>(self)->loop(); return nullptr; }, this);
+    pthread_attr_destroy(&a);
   }
   void post(std::function<void()> f) { { std::lock_guard<std::mutex> g(m); q.push_back(std::move(f)); } cv.notify_one(); }
   std::string query(const std::string& expr, int timeoutMs) {
