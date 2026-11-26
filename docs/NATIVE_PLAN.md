@@ -35,6 +35,10 @@ engine commands as the page does in Chrome (same events, values and relative tim
   effects (hold / latch, type per slot); XY = 4 modes with snap back; LOOPS = moments (tap, hold = save/reset/clear,
   bar / 4 bars, rise, gap) + kick bank. USB MIDI controllers play and control the core (same mapping as ACID-X).
   The screens are panels described by web/panels.js and drawn by PanelView.java.
+- Build 8 (both apps): phrase moves replace the macros (tools/patch_moves.py, TRACE MOVES-01): BUILD, BREAK, DROP,
+  STRIP, FILL, STUTTER, SQUELCH with 4-7 versions each picked at random, phrase-aware timing (builds land on 4-bar
+  lines, BREAK resolves into a DROP), impacts, AUTO at phrase ends; WASH stays a toggle. Euclid, arp, poly, scale lock
+  and the A/B crossfader are not coming to N.
 
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),

@@ -97,9 +97,17 @@
   // ---------------- FX: macros + quick effects ----------------
   function fx() {
     const r = APP.runtime, items = [];
-    items.push(T([0, 0, 8, 1], 'MACROS · tap on / off', { size: 9.5 }));
-    items.push(B([8, 0, 4, 1], 'BAR SYNC', 'NATIVE.macroSync()', { on: !!r.macroSync, style: 'chip' }));
-    MACROS.forEach((m, i) => items.push(B([(i % 4) * 3, 1 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: r.macro && r.macro.active === m, blink: r.pendingMacro === m, hue: ACID })));
+    // phrase moves (TRACE MOVES-01): each tap plays a different version; the pad shows which one and the bars left
+    items.push(T([0, 0, 8, 1], 'MOVES · every tap plays it a new way · tap again to stop', { size: 9.5, wrap: true }));
+    items.push(B([8, 0, 4, 1], 'AUTO', 'moveAutoToggle()', { on: !!MV.auto, style: 'chip', sub: MV.auto ? 'at phrase ends' : '' }));
+    const left = mvBarsLeft(), qn = MV.next ? MV.next.name : MV.land ? 'DROP' : null;
+    MACROS.forEach((m, i) => {
+      const cur = m === 'WASH' ? r.macro && r.macro.active === 'WASH' : !!(MV.cur && MV.cur.name === m);
+      let sub = '';
+      if (m !== 'WASH' && cur) sub = MV.cur.label + (left ? ' · ' + left : '');
+      else if (qn === m) sub = m === 'DROP' && MV.land ? MV.land.fl[1] : MV.next ? MV.next.fl[1] : '';
+      items.push(B([(i % 4) * 3, 1 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: cur, blink: qn === m, sub, hue: m === 'WASH' ? '#3fd0e6' : '#ff7a1a' }));
+    });
     items.push(T([0, 3, 8, 1], 'QUICK FX · hold, double-tap to latch', { size: 9.5 }));
     items.push(B([8, 3, 4, 1], engine.abOriginal ? 'BACK TO NEW' : 'HEAR ORIGINAL', 'NATIVE.hearOriginal()', { on: !!engine.abOriginal, style: 'chip' }));
     for (let i = 1; i <= 4; i++) {
@@ -236,7 +244,6 @@
     padDown(k, pid, y) { keyDown(k, { pointerId: 'n' + pid, clientX: 1, clientY: 1 + Math.max(0, Math.min(1, y)) * 98 }, PADEL); },
     padUp(pid) { keyUp({ pointerId: 'n' + pid }); },
     // FX
-    macroSync() { APP.runtime.macroSync = !APP.runtime.macroSync; },
     hearOriginal() { engine.abOriginal = !engine.abOriginal; engine.applySound && engine.applySound(); toast(engine.abOriginal ? 'ORIGINAL SOUND (NOT SAVED)' : 'NEW SOUND'); },
     qfxDown(i) { const req = UI.qfxHeld[i] = (UI.qfxHeld[i] || 0) + 1; _qfxActive[i] = true; run(async () => { await beginQfx(i); if (UI.qfxHeld[i] !== req || !_qfxActive[i]) stopQfx(i); })(); },
     qfxUp(i) { UI.qfxHeld[i] = (UI.qfxHeld[i] || 0) + 1; stopQfx(i); },
