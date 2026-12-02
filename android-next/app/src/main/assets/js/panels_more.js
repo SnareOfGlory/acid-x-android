@@ -1,0 +1,243 @@
+/* ACID-X N pass 3: VOX (vocals), SAMPLES, DECK, MIDI LEARN, ElevenLabs VOICE, ENHANCE and motion recording, as panels
+ * (drawn by PanelView.java; see panels.js for the item types). Everything calls the page's own functions.
+ * Files come in from the phone's picker as blobs: NATIVE.fileIn(key, name, mime, purpose, arg).
+ * New item type here:  wave {r, peaks:[min,max,...], marks:[s...], dur, play, hue, mark:'..{i}..{t}..'}  (draggable marks) */
+(function () {
+  'use strict';
+  const G = globalThis, N = G.NATIVE, UI = N.ui;
+  const q = JSON.stringify;
+  const ACID = '#b8ff00', RED = '#ff3b5b', DIM = '#a0a0aa', VOXC = '#ff8fb0', DECKC = '#ff7700', MIDIC = '#3fd0e6';
+  const B = (r, label, tap, o) => Object.assign({ t: 'btn', r, label, tap }, o || {});
+  const T = (r, text, o) => Object.assign({ t: 'text', r, text }, o || {});
+  const runT = f => run(async () => { try { await f(); } catch (e) { toast(String(e && e.message || e).toUpperCase().slice(0, 90), 4000); } })();
+  const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+  Object.assign(UI, { jam: 'sound', mic: null, deckBpm: null, elText: '' });
+
+  // waveform peaks for a buffer range: [min,max] pairs, `n` columns
+  function peaks(buf, from, to, n, gain) {
+    if (!buf) return [];
+    const d = buf.getChannelData(0), sr = buf.sampleRate, a = Math.max(0, Math.floor(from * sr)), b = Math.min(d.length, Math.ceil(to * sr)), out = [];
+    const step = Math.max(1, Math.floor((b - a) / n));
+    for (let x = 0; x < n; x++) {
+      let lo = 0, hi = 0;
+      for (let i = a + x * step, e = Math.min(b, i + step); i < e; i += Math.max(1, step >> 6)) { const v = d[i] * (gain || 1); if (v < lo) lo = v; if (v > hi) hi = v; }
+      out.push(Math.max(-1, +lo.toFixed(3)), Math.min(1, +hi.toFixed(3)));
+    }
+    return out;
+  }
+  const W = new Map();   // peaks cache: key -> array
+  function peaksCached(key, f) { if (!W.has(key)) { if (W.size > 12) W.clear(); W.set(key, f()); } return W.get(key); }
+
+  // ---------------- files in ----------------
+  N.fileIn = (key, name, mime, purpose, arg) => runT(async () => {
+    const bytes = __host.blobGet(key); __host.blobDel(key);
+    if (!bytes) throw new Error('Could not read that file');
+    const file = new File([bytes], name || 'audio', { type: mime || '' });
+    await ensureAudio();
+    if (purpose === 'sample') { await loadDrumSample(arg, file); }
+    else if (purpose === 'deck') {
+      engine.stopDeck(); const a = await addAudioFile(file);
+      engine.deck.buffer = a.buffer; engine.deck.assetId = a.id; engine.deck.offset = 0; UI.deckBpm = null; toast('DECK: ' + a.name.toUpperCase());
+    } else if (purpose === 'vocal') { await vocalAddBytes(bytes, (name || 'Vocal').replace(/\.[^.]+$/, ''), 'file', mime || 'audio/mpeg'); toast('VOCAL ADDED'); }
+    else if (purpose === 'project') { await importProjectJSON(file); }
+    N.__dirty('file');
+  });
+
+  // ---------------- VOX: vocals ----------------
+  N.vocRec = () => {
+    if (UI.mic) {
+      const r = JSON.parse(__host.micStop()); clearTimeout(UI.mic.timer); UI.mic = null;
+      if (r.err) return toast(r.err.toUpperCase());
+      const bytes = __host.blobGet(r.key); __host.blobDel(r.key);
+      if (!bytes || r.len < r.sr * .15) return toast('THE RECORDING WAS TOO SHORT');
+      const d = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+      runT(async () => { await ensureAudio(); await vocalAddBytes(bytes, 'Mic ' + hm, 'mic', 'audio/wav'); toast('RECORDING ADDED · TAP THE PADS'); N.__dirty('vox'); });
+    } else {
+      const e = __host.micStart(); if (e) return toast(String(e).toUpperCase());
+      UI.mic = { t0: performance.now(), timer: setTimeout(() => UI.mic && N.vocRec(), 20000) };
+      toast('RECORDING · TAP STOP WHEN DONE (20 S MAX)');
+    }
+  };
+  N.vocPick = d => { const v = APP.state.vocal, i = v.clips.findIndex(c => c.id === v.active), n = v.clips.length; if (!n) return; v.active = v.clips[((i < 0 ? 0 : i) + d + n) % n].id; commit(false); };
+  N.vocDel = () => { const v = APP.state.vocal, c = vocClip(); if (!c) return; v.clips = v.clips.filter(x => x.id !== c.id); v.active = v.clips[0] ? v.clips[0].id : null; commit(false); toast('VOCAL REMOVED · UNDO BRINGS IT BACK'); };
+  N.vocPad = which => vocPadDown(which === 'phrase' ? 'phrase' : +which);
+  N.vocThrow = on => { if (on) runT(async () => { await ensureAudio(); engine.vocalThrow(true); }); else if (engine.ctx) engine.vocalThrow(false); };
+  N.vocLoop = () => { const L = APP.state.vocal.loop; L.on = !L.on; VOC.anchor = null; commit(false); if (L.on && !APP.runtime.isPlaying) toast('VOCAL LOOP ARMED · STARTS WITH PLAY'); };
+  N.vocBars = b => { APP.state.vocal.loop.bars = b; VOC.anchor = null; commit(false); };
+  N.vocFx = (k, v) => { APP.state.vocal.fx[k] = Math.round(v); vocEnsureFx(); };
+  // a mark: 0 = start, 1-3 = chops, 4 = end; kept in order with 20 ms between
+  N.vocMark = (i, t) => {
+    const c = vocClip(), b = vocBuffer(c); if (!c || !b) return;
+    const pts = [c.start, ...c.chops, c.end], g = .02;
+    pts[i] = Math.max(i ? pts[i - 1] + g : 0, Math.min(i < 4 ? pts[i + 1] - g : b.duration, t));
+    c.start = +pts[0].toFixed(3); c.chops = pts.slice(1, 4).map(x => +x.toFixed(3)); c.end = +pts[4].toFixed(3);
+  };
+  function vox() {
+    const v = APP.state.vocal, c = vocClip(), b = vocBuffer(c), ok = !!(c && b), items = [], n = v.clips.length, idx = v.clips.findIndex(x => x.id === v.active);
+    if (c && !b) { const a = engine.assets.get(c.id); if (a && !a.buffer && a.bytes && !a._loading) { a._loading = 1; __nativeDecode(a.bytes.slice(0)).then(x => { a.buffer = x; a._loading = 0; N.__dirty('vox'); }, () => { a._loading = 0; }); } }
+    const recS = UI.mic ? ((performance.now() - UI.mic.t0) / 1000).toFixed(1) + ' S' : '';
+    items.push(B([0, 0, 3, 1], UI.mic ? '■ STOP ' + recS : '● REC', '@mic', { on: !!UI.mic, hue: RED, blink: false }));
+    items.push(B([3, 0, 3, 1], 'IMPORT', '@pick:vocal', { style: 'chip' }));
+    items.push(B([6, 0, 3, 1], 'VOICE AI', '@sheet:eleven', { style: 'chip', sub: 'ElevenLabs' }));
+    items.push(B([9, 0, 3, 1], 'DELETE', 'NATIVE.vocDel()', { style: 'chip', hue: RED, dim: !c }));
+    items.push(B([0, 1, 1.5, 1], '‹', 'NATIVE.vocPick(-1)', { style: 'chip', dim: n < 2 }));
+    items.push(T([1.5, 1, 9, 1], c ? (idx + 1) + ' / ' + n + ' · ' + (engine.assets.has(c.id) ? '' : '(audio missing) ') + c.name : 'No vocal yet: REC, IMPORT or VOICE AI', { align: 'c', size: 10, hue: c ? VOXC : DIM }));
+    items.push(B([10.5, 1, 1.5, 1], '›', 'NATIVE.vocPick(1)', { style: 'chip', dim: n < 2 }));
+    if (ok) {
+      const pk = peaksCached([c.id, c.gain].join('|'), () => peaks(b, 0, b.duration, 160, c.gain));
+      items.push({ t: 'wave', r: [0, 2, 12, 1], peaks: pk, dur: b.duration, marks: [c.start, ...c.chops, c.end], hue: VOXC, mark: 'NATIVE.vocMark({i},{t})', done: 'commit(false)', label: 'drag the marks: start · 1 · 2 · 3 · end' });
+    } else items.push(T([0, 2, 12, 1], c ? 'Loading the audio…' : 'Record or import a vocal. It is trimmed and cut into 4 slices by itself.', { align: 'c', size: 10, hue: DIM, wrap: true }));
+    items.push({ t: 'pad', r: [0, 3, 4, 1], label: 'PHRASE', hue: VOXC, down: 'NATIVE.vocPad("phrase")', up: '' });
+    for (let i = 0; i < 4; i++) items.push({ t: 'pad', r: [4 + i * 2, 3, 2, 1], label: String(i + 1), hue: VOXC, down: 'NATIVE.vocPad(' + i + ')', up: '' });
+    items.push(B([0, 4, 2.4, 1], v.loop.on ? 'LOOP ON' : 'LOOP', 'NATIVE.vocLoop()', { on: v.loop.on, hue: VOXC }));
+    [[0, 'FIT'], [1, '1'], [2, '2'], [4, '4'], [8, '8']].forEach(([bb, l], i) => items.push(B([2.4 + i * 1.32, 4, 1.32, 1], l, 'NATIVE.vocBars(' + bb + ')', { on: v.loop.bars === bb, style: 'chip' })));
+    items.push({ t: 'pad', r: [9, 4, 3, 1], label: 'THROW', hue: VOXC, latch: true, style: 'small', down: 'NATIVE.vocThrow(true)', up: 'NATIVE.vocThrow(false)' });
+    VOC_FX.forEach(([k, label, min, max, fmt], i) => items.push({ t: 'knob', r: [i * 2, 5, 2, 1], id: 'voc.' + k, label: label.toUpperCase(), hue: VOXC, min, max, def: { filter: 0, pitch: 0, crush: 0, delay: 20, verb: 15, level: 80 }[k], value: v.fx[k], text: fmt(v.fx[k]), set: 'NATIVE.vocFx(' + q(k) + ',{v})', done: 'commit(false)' }));
+    items.push(T([0, 6, 12, 1], 'PADS › VOX plays the 4 slices up and down the keys, and ● REC there records them into the loop.', { size: 8.5, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [36, 26, 0, 58, 32, 66, 26], flex: 92, items, live: !!UI.mic };
+  }
+
+  // ---------------- ElevenLabs (VOICE AI) ----------------
+  N.elKey = k => { k = String(k || '').trim(); if (k.length < 16) return toast('THAT DOES NOT LOOK LIKE AN ELEVENLABS API KEY'); try { localStorage.setItem(EL_KEY, k); } catch (e) {} runT(elLoadVoices); };
+  N.elForget = () => { try { localStorage.removeItem(EL_KEY); } catch (e) {} toast('API KEY REMOVED'); };
+  N.elVoice = d => { const p = elPrefs(), vs = p.voices || []; if (!vs.length) return; const i = vs.findIndex(x => x.id === p.voiceId); elSavePrefs({ voiceId: vs[((i < 0 ? 0 : i) + d + vs.length) % vs.length].id }); };
+  N.elModel = d => { const p = elPrefs(), ms = p.models && p.models.length ? p.models : [{ id: 'eleven_multilingual_v2' }]; const i = ms.findIndex(x => x.id === p.modelId); elSavePrefs({ modelId: ms[((i < 0 ? 0 : i) + d + ms.length) % ms.length].id }); };
+  N.elStab = v => elSavePrefs({ stability: Math.round(v) });
+  N.elSay = text => { UI.elText = String(text || '').slice(0, 2000); $('voc-text').value = UI.elText; runT(async () => { await ensureAudio(); await elGenerate(); N.__dirty('vox'); }); };
+  function eleven() {
+    const p = elPrefs(), key = !!elKey(), vs = p.voices || [], v = vs.find(x => x.id === p.voiceId), ms = p.models || [], m = ms.find(x => x.id === p.modelId), items = [];
+    items.push(T([0, 0, 9, 1], 'VOICE AI · ElevenLabs text to speech', { size: 11, hue: VOXC }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    items.push(B([0, 1, 6, 1], key ? 'API KEY SAVED ✓' : 'ADD API KEY', '@prompt:elkey:Paste your ElevenLabs API key', { on: !key, hue: VOXC }));
+    items.push(B([6, 1, 3, 1], 'LOAD VOICES', 'runT_el()', { style: 'chip', dim: !key }));
+    items.push(B([9, 1, 3, 1], 'FORGET KEY', 'NATIVE.elForget()', { style: 'chip', hue: RED, dim: !key }));
+    items.push(B([0, 2, 1.5, 1], '‹', 'NATIVE.elVoice(-1)', { style: 'chip' }));
+    items.push(T([1.5, 2, 9, 1], v ? 'VOICE: ' + v.name + (v.cat && v.cat !== 'premade' ? ' (yours)' : '') : key ? 'Tap LOAD VOICES' : 'Add your API key first', { align: 'c', size: 11, hue: v ? '#ffffff' : DIM }));
+    items.push(B([10.5, 2, 1.5, 1], '›', 'NATIVE.elVoice(1)', { style: 'chip' }));
+    items.push(B([0, 3, 1.5, 1], '‹', 'NATIVE.elModel(-1)', { style: 'chip' }));
+    items.push(T([1.5, 3, 9, 1], 'MODEL: ' + (m ? m.name : 'Eleven Multilingual v2'), { align: 'c', size: 10, hue: DIM }));
+    items.push(B([10.5, 3, 1.5, 1], '›', 'NATIVE.elModel(1)', { style: 'chip' }));
+    const st = p.stability ?? 75;
+    items.push({ t: 'knob', r: [0, 4, 3, 1], id: 'el.stab', label: 'STABILITY', hue: VOXC, min: 0, max: 100, def: 75, value: st, text: String(st), set: 'NATIVE.elStab({v})', done: '' });
+    items.push(T([3, 4, 9, 1], 'Higher = flatter, deadpan. Lower = more expressive.', { size: 9, hue: DIM, wrap: true }));
+    items.push(B([0, 5, 12, 1], VOC.busy ? 'GENERATING…' : 'TYPE A LINE AND GENERATE', '@prompt:eltext:What should the voice say?', { on: key && !VOC.busy, hue: VOXC, dim: !key || VOC.busy }));
+    items.push(T([0, 6, 12, 1], ($('voc-status').textContent || 'The line lands in VOX, trimmed and cut into 4 slices.') + (UI.elText ? ' Last line: "' + UI.elText.slice(0, 60) + '"' : ''), { size: 9, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [36, 44, 36, 30, 70, 50, 46], items };
+  }
+  G.runT_el = () => runT(elLoadVoices);
+
+  // ---------------- SAMPLES ----------------
+  N.sampleClear = t => { APP.state.sampleRefs[t] = null; APP.state.samplesMeta[t] = null; APP.runtime.samples[t] = null; commit(false); toast(t.toUpperCase() + ' IS SYNTH AGAIN'); };
+  N.sampleHear = t => runT(async () => { await ensureAudio(); engine.triggerDrum(t, { ...C.createEmptyStep(), on: true, l: { vel: 100 } }, engine.ctx.currentTime + .02, APP.state.params.drm, secondsPer16th(), APP.state.kickBank.active); });
+  function samples() {
+    const items = [], S = APP.state;
+    items.push(T([0, 0, 9, 1], 'SAMPLES · put your own sound on a drum lane', { size: 11, hue: ACID }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    ['kick', 'snare', 'hat', 'clap'].forEach((t, i) => {
+      const m = S.samplesMeta[t], has = !!S.sampleRefs[t], miss = has && !engine.assets.has(S.sampleRefs[t]);
+      items.push(T([0, 1 + i, 2.2, 1], t.toUpperCase(), { size: 11, hue: TRACK_HUE[t] }));
+      items.push(T([2.2, 1 + i, 4.3, 1], has ? (miss ? '(missing) ' : '') + (m && m.name || 'sample') : 'synth', { size: 9.5, hue: has ? '#ffffff' : DIM }));
+      items.push(B([6.5, 1 + i, 2, 1], 'LOAD', '@pick:sample:' + t, { style: 'chip' }));
+      items.push(B([8.5, 1 + i, 1.7, 1], '▶', 'NATIVE.sampleHear(' + q(t) + ')', { style: 'chip' }));
+      items.push(B([10.2, 1 + i, 1.8, 1], 'SYNTH', 'NATIVE.sampleClear(' + q(t) + ')', { style: 'chip', dim: !has }));
+    });
+    items.push(T([0, 5, 12, 1], 'WAV, MP3 or FLAC (and M4A / OGG on most phones). The file is kept on the phone and goes into SAVE PROJECT. The lane\'s pitch, decay and level knobs still work on it.', { size: 9, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [36, 44, 44, 44, 44, 52], items };
+  }
+
+  // ---------------- DECK ----------------
+  N.deckPlay = () => runT(async () => { await ensureAudio(); if (!engine.deck.buffer) return toast('LOAD AN AUDIO FILE INTO THE DECK'); if (engine.deck.isPlaying) engine.stopDeck(); else engine.startDeck(); });
+  N.deckRewind = () => { const on = engine.deck.isPlaying; engine.stopDeck(); engine.deck.offset = 0; if (on) engine.startDeck(); };
+  N.deckSet = (k, v) => { APP.state.params.deck[k] = Math.round(v); engine.updateDeckParams && engine.updateDeckParams(); };
+  N.deckBpm = () => { const d = engine.deck; if (!d.buffer) return toast('NO DECK FILE'); let from = engine.deckPosition(); if (d.buffer.duration - from < 2) from = 0; const e = analyzeBPM(d.buffer, from); if (!e) return toast('NO STABLE BPM ESTIMATE'); UI.deckBpm = Math.round(e * APP.state.params.deck.speed / 100); toast('DECK ≈ ' + e + ' BPM · TAP USE ' + UI.deckBpm + ' TO MATCH'); };
+  N.deckUseBpm = () => { if (!UI.deckBpm) return; N.setBpm(UI.deckBpm); toast('TEMPO ' + UI.deckBpm + ' BPM'); };
+  N.deckSeek = t => { const d = engine.deck; if (!d.buffer) return; const on = d.isPlaying; engine.stopDeck(); d.offset = Math.max(0, Math.min(d.buffer.duration - .01, t)); if (on) engine.startDeck(); };
+  function deck() {
+    const d = engine.deck, b = d.buffer, p = APP.state.params.deck, items = [], a = d.assetId && engine.assets.get(d.assetId);
+    items.push(T([0, 0, 9, 1], 'DECK · play a track or loop along with the jam', { size: 11, hue: DECKC }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    items.push(B([0, 1, 3, 1], 'LOAD', '@pick:deck', { style: 'chip' }));
+    items.push(B([3, 1, 3, 1], d.isPlaying ? '■ STOP' : '▶ PLAY', 'NATIVE.deckPlay()', { on: d.isPlaying, hue: DECKC, dim: !b }));
+    items.push(B([6, 1, 3, 1], 'REWIND', 'NATIVE.deckRewind()', { style: 'chip', dim: !b }));
+    items.push(B([9, 1, 3, 1], UI.deckBpm ? 'USE ' + UI.deckBpm : 'FIND BPM', UI.deckBpm ? 'NATIVE.deckUseBpm()' : 'NATIVE.deckBpm()', { style: 'chip', dim: !b, on: !!UI.deckBpm }));
+    if (b) items.push({ t: 'wave', r: [0, 2, 12, 1], peaks: peaksCached('deck|' + d.assetId, () => peaks(b, 0, b.duration, 220, 1)), dur: b.duration, marks: [], play: engine.deckPosition(), hue: DECKC, seek: 'NATIVE.deckSeek({t})', label: a ? a.name : '' });
+    else items.push(T([0, 2, 12, 1], 'LOAD a WAV, MP3 or FLAC (up to 12 minutes).', { align: 'c', size: 10, hue: DIM }));
+    [['vol', 'GAIN', 0, 100, 80], ['speed', 'SPEED', 50, 150, 100], ['lo', 'LO CUT', 0, 100, 0], ['hi', 'HI CUT', 0, 100, 0]].forEach(([k, l, mn, mx, df], i) =>
+      items.push({ t: 'knob', r: [i * 3, 3, 3, 1], id: 'deck.' + k, label: l, hue: DECKC, min: mn, max: mx, def: df, value: p[k], text: k === 'speed' ? p[k] + '%' : String(p[k]), set: 'NATIVE.deckSet(' + q(k) + ',{v})', done: 'commit(false)' }));
+    items.push(T([0, 4, 12, 1], 'Tap the waveform to jump. SPEED changes tempo and pitch together, like a turntable.', { size: 9, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [36, 44, 110, 76, 34], items, live: !!d.isPlaying };
+  }
+
+  // ---------------- MIDI LEARN ----------------
+  N.midiLearn = id => { MX.learn = MX.learn === id ? null : id; };
+  N.midiUnmap = id => { const cc = midiCcFor(id); if (cc !== null) { delete MX.map[cc]; midiSave(); } };
+  N.midiAuto = () => { MX.auto = !MX.auto; midiSave(); };
+  N.midiReset = () => { MX.map = {}; midiSave(); toast('MIDI MAP RESET'); };
+  N.midiXd = () => midiUseProfile(MIDI_PROFILES[0]);
+  function midi() {
+    const items = [], rows = [36, 30, 40, 46];
+    items.push(T([0, 0, 9, 1], 'MIDI LEARN', { size: 12, hue: MIDIC }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    items.push(T([0, 1, 12, 1], MX.names && MX.names.length ? 'Connected: ' + MX.names.join(' · ') : 'Plug a controller in (USB-OTG adapter). It connects by itself.', { size: 10, hue: MX.names && MX.names.length ? ACID : DIM }));
+    items.push(B([0, 2, 4, 1], MX.auto ? 'AUTO ON' : 'AUTO OFF', 'NATIVE.midiAuto()', { on: MX.auto, style: 'chip' }));
+    items.push(B([4, 2, 4, 1], MX.profile === 'mlxd2' ? 'MINILOGUE XD ✓' : 'MINILOGUE XD MAP', 'NATIVE.midiXd()', { on: MX.profile === 'mlxd2', style: 'chip' }));
+    items.push(B([8, 2, 4, 1], 'RESET MAP', 'NATIVE.midiReset()', { style: 'chip', hue: RED }));
+    items.push(T([0, 3, 12, 1], MX.auto ? 'AUTO: each new knob you move takes the next free job below while this screen is open.' : 'Locked: nothing gets reassigned. LEARN gives a job to the next knob you move.', { size: 9, hue: DIM, wrap: true }));
+    let row = 4, grp = '';
+    for (const t of MIDI_TARGETS) {
+      if (t.group !== grp) { grp = t.group; items.push(T([0, row, 12, 1], grp.toUpperCase(), { size: 9.5, hue: MIDIC })); rows.push(24); row++; }
+      const cc = midiCcFor(t.id), learning = MX.learn === t.id;
+      items.push(T([0, row, 6, 1], t.label, { size: 10.5, hue: '#ffffff' }));
+      items.push(T([6, row, 2, 1], cc === null ? '—' : 'CC ' + cc, { size: 10, hue: cc === null ? DIM : ACID }));
+      items.push(B([8, row, 2.4, 1], learning ? 'MOVE…' : 'LEARN', 'NATIVE.midiLearn(' + q(t.id) + ')', { style: 'chip', on: learning, blink: learning }));
+      items.push(B([10.4, row, 1.6, 1], '✕', 'NATIVE.midiUnmap(' + q(t.id) + ')', { style: 'chip', dim: cc === null }));
+      rows.push(36); row++;
+    }
+    items.push(T([0, row, 12, 1], 'Pads: channel 10 (kick 36, snare 38/40, clap 39, hat 42/44, open hat 46). Keys play the PADS voice; 100+ velocity = accent. Program change 1–8 = loops. Start / Stop = PLAY / STOP.', { size: 9, hue: DIM, wrap: true }));
+    rows.push(52);
+    return { cols: 12, rows, items, scroll: true };
+  }
+  // the page's AUTO assigns knobs only while its MIDI screen is open: here, while the MIDI LEARN sheet is
+  N.sheet = name => { UI.sheet = name || null; if (name !== 'midi') MX.learn = null; };
+  G.midiSheetOpen = () => UI.sheet === 'midi';
+
+  // ---------------- ENHANCE (under the grid on JAM) ----------------
+  N.jamView = v => { UI.jam = v; };
+  N.enhTarget = all => { ENH.target = all ? 'all' : null; };
+  N.enhAmount = v => { ENH.amount = Math.round(v); enhLive(); };
+  N.enhFeel = f => { ENH.feel = f; enhLive(); };
+  function jamseg() {
+    const items = [], p = APP.state.patterns[APP.state.currentPattern], hasMo = !!(p.motion || p.motion2 || p.dmotion);
+    items.push(B([0, 0, 3, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
+    items.push(B([3, 0, 3, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
+    items.push(B([6.2, 0, 3.4, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
+    items.push(B([9.6, 0, 2.4, 1], 'CLEAR', 'NATIVE.motionClear()', { style: 'chip', dim: !hasMo }));
+    return { cols: 12, rows: [0], items };
+  }
+  function enh() {
+    const p = APP.state.patterns[APP.state.currentPattern], lane = APP.runtime.editStep.track, all = ENH.target === 'all', items = [];
+    const targets = enhTargets(), withHits = targets.filter(t => enhLaneHasHits(p, t)), enhanced = targets.some(t => enhMeta(p, t));
+    items.push(B([0, 0, 4, 1], 'THIS LANE · ' + (Enhance.LANE[lane] || lane).toUpperCase(), 'NATIVE.enhTarget(false)', { on: !all, style: 'chip' }));
+    items.push(B([4, 0, 3, 1], 'ALL LANES', 'NATIVE.enhTarget(true)', { on: all, style: 'chip' }));
+    [['groove', 'GROOVE'], ['build', 'BUILD'], ['drop', 'DROP'], ['break', 'BREAK']].forEach(([f, l], i) => items.push(B([7 + i * 1.25, 0, 1.25, 1], l, 'NATIVE.enhFeel(' + q(f) + ')', { on: ENH.feel === f, style: 'chip' })));
+    items.push({ t: 'knob', r: [0, 1, 3, 2], id: 'enh.amt', label: 'AMOUNT', hue: ACID, min: 0, max: 100, def: 35, value: ENH.amount, text: ENH.amount + '%', set: 'NATIVE.enhAmount({v})', done: 'commit(false)' });
+    items.push(B([3, 1, 5, 1], enhanced ? 'NEW TAKE' : 'ENHANCE', 'enhGo()', { on: withHits.length > 0, hue: ACID, dim: !withHits.length }));
+    items.push(B([8, 1, 4, 1], 'ORIGINAL', 'enhRevert()', { style: 'chip', dim: !enhanced }));
+    items.push(T([3, 2, 9, 1], enhReadout(p, targets, withHits), { size: 9, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [34, 46, 0], flex: 70, items };
+  }
+  // ---------------- motion recording (the lane knobs on JAM) ----------------
+  N.motionRec = () => { DOCK.motionRec = !DOCK.motionRec; if (!DOCK.motionRec) commit(false); else if (!APP.runtime.isPlaying) toast('PRESS PLAY, THEN MOVE A KNOB TO RECORD IT'); else toast('MOTION REC: HOLD A 303 KNOB OR A DRUM PITCH KNOB WHILE IT PLAYS'); };
+  N.motionClear = () => { const p = APP.state.patterns[APP.state.currentPattern]; if (!(p.motion || p.motion2 || p.dmotion)) return; delete p.motion; delete p.motion2; delete p.dmotion; commit(false); toast('MOTION CLEARED FROM THIS LOOP'); };
+  // a finger on a lane knob: what it records is the knob's own parameter
+  N.knobGrab = (t, i, on) => {
+    const S = trkSpecs(t), k = [...S.main, ...S.extra][i]; if (!k) return;
+    const key = { CUTOFF: 'cutoff', DECAY: 'decay', RESO: 'res', 'ENV MOD': 'env', ACCENT: 'accent', DRIVE: 'drive' }[k.label];
+    if ((t === 'bass' || t === 'acid2') && key && k.min === 0 && k.max === 100) { SYNT.cat = t === 'acid2' ? 'syn2' : 'syn'; DOCK.touching[key] = !!on; if (!on && DOCK.motionRec) commit(false); }
+    else if (k.dpitch) { DMO.touch[t] = !!on; if (!on) commit(false); }
+  };
+
+  const more = { vox, eleven, samples, deck, midi, jamseg, enh };
+  const base = N.panel;
+  N.panel = name => more[name] ? more[name]() : base(name);
+})();

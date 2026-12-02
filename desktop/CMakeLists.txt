@@ -14,6 +14,6 @@ target_link_libraries(replay wan pthread m)
 
 # the native app's core: QuickJS running the app logic against the engine (virtual clock)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../third_party/quickjs ${CMAKE_CURRENT_BINARY_DIR}/quickjs)
-add_executable(headless headless_main.cpp ../core/jshost.cpp)
+add_executable(headless headless_main.cpp ../core/jshost.cpp ../core/media.cpp)
 target_include_directories(headless PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
-target_link_libraries(headless PRIVATE wan quickjs)
+target_link_libraries(headless PRIVATE wan quickjs pthread)

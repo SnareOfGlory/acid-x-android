@@ -6,6 +6,8 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <vector>
+#include <cstdint>
 
 struct JSRuntime;
 struct JSContext;
@@ -31,6 +33,20 @@ struct Bridge {  // what the page's AcidNative object does
   virtual void storeSet(const std::string& k, const std::string& v) = 0;
   virtual void storeRemove(const std::string& k) = 0;
   virtual std::string storeKeysJson() = 0;
+  // files and audio (ACID-X N; core/media.h does the work). Completions come back as __decodeDone(id) /
+  // __httpDone(id,...) calls that the platform queues for the control thread.
+  virtual bool blobPut(const std::string&, const uint8_t*, size_t) { return false; }
+  virtual bool blobGet(const std::string&, std::vector<uint8_t>&) { return false; }
+  virtual void blobDel(const std::string&) {}
+  virtual std::string blobKeysJson() { return "[]"; }
+  virtual int decodeStart(std::vector<uint8_t>&&) { return -1; }
+  virtual std::string decodeTake(int) { return "{\"err\":\"no decoder\"}"; }
+  virtual bool bufData(int, int, std::vector<float>&) { return false; }
+  virtual void bufFree(int) {}
+  virtual std::string micStart() { return "No microphone here."; }                  // "" = recording
+  virtual std::string micStop() { return "{\"err\":\"No microphone here.\"}"; }  // {"key","len","sr"}: a WAV blob
+  virtual double micLevel() { return 0; }
+  virtual bool httpStart(int, const std::string&, const std::string&, const std::string&, std::vector<uint8_t>&&) { return false; }
 };
 
 class JsHost {

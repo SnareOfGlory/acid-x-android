@@ -34,6 +34,37 @@ final class Core {
     static native void setForeground(boolean fg);
     /** the USB MIDI inputs (JSON), answered when the core asks for MIDI access */
     static native void midiDevices(String json);
+    /** bytes for the core to read by key (a picked file) */
+    static native boolean putBlob(String key, byte[] data);
+    static native void httpDone(int id, int status, String headersJson, byte[] body, String err);
+
+    /** Called from the control thread: one https request (ElevenLabs voices), answered through httpDone. */
+    static void http(int id, String method, String url, String headersJson, byte[] body) {
+        new Thread(() -> {
+            java.net.HttpURLConnection c = null;
+            try {
+                c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                c.setRequestMethod(method);
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(90000);
+                JSONObject h = new JSONObject(headersJson == null || headersJson.isEmpty() ? "{}" : headersJson);
+                for (java.util.Iterator<String> it = h.keys(); it.hasNext(); ) { String k = it.next(); c.setRequestProperty(k, h.optString(k)); }
+                if (body != null && body.length > 0) { c.setDoOutput(true); try (OutputStream os = c.getOutputStream()) { os.write(body); } }
+                int status = c.getResponseCode();
+                java.io.InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                if (in != null) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) out.write(b, 0, n); in.close(); }
+                JSONObject rh = new JSONObject();
+                for (java.util.Map.Entry<String, java.util.List<String>> e : c.getHeaderFields().entrySet())
+                    if (e.getKey() != null && e.getValue() != null && !e.getValue().isEmpty()) rh.put(e.getKey().toLowerCase(java.util.Locale.ROOT), e.getValue().get(0));
+                httpDone(id, status, rh.toString(), out.toByteArray(), null);
+            } catch (Exception e) {
+                httpDone(id, 0, "{}", null, "Could not reach the internet (" + e.getClass().getSimpleName() + ").");
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }, "acidx-http").start();
+    }
 
     static String q(String expr) { return query(expr, 300); }
     static String s(String v) { return JSONObject.quote(v); }

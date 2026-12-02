@@ -22,6 +22,7 @@ final class KnobsView extends View {
         String set(JSONObject knob, int i, double v);
         String done();
         String throwJs(boolean on);        // null: no THROW on this strip
+        default String grab(int i, boolean on) { return null; }  // a finger is on knob i (motion recording)
     }
     interface Host { void action(String js); void knobsChanged(KnobsView v); }
 
@@ -79,6 +80,8 @@ final class KnobsView extends View {
         }
     }
 
+    private int grabbed = -1;
+
     private int knobAt(float x, float y) {
         if (knobs == null || y < top()) return -1;
         int n = knobs.length(), rows = (n + cols - 1) / cols;
@@ -107,6 +110,7 @@ final class KnobsView extends View {
                 }
                 lastTapKnob = drag; lastTapAt = e.getEventTime();
                 if (drag >= 0 && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                if (drag >= 0) { grabbed = drag; String g = binding.grab(drag, true); if (g != null) host.action(g); }
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
@@ -130,6 +134,7 @@ final class KnobsView extends View {
             case MotionEvent.ACTION_CANCEL:
                 if (throwing) { throwing = false; host.action(binding.throwJs(false)); invalidate(); }
                 if (drag >= 0) host.action(binding.done());
+                if (grabbed >= 0) { String g = binding.grab(grabbed, false); if (g != null) host.action(g); grabbed = -1; }
                 drag = -1;
                 return true;
             default: return true;

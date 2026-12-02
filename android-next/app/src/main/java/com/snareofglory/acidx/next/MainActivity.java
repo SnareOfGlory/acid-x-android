@@ -29,10 +29,13 @@ import java.nio.charset.StandardCharsets;
  * ACID-X N: native screens over the ACID-X core. Every frame it collects the core's events (toasts, "state changed")
  * and the running step; when something changed it re-reads what the screens draw. ⋮ opens SOUND & PROJECT.
  * The tab bar switches the lower half: JAM (grid + lane knobs), TB (TB-03 programming, full screen), MIX, PADS, FX, XY,
- * LOOPS (moments + kick bank). Those screens are panels the core describes (web/panels.js), drawn by PanelView.
+ * LOOPS (moments + kick bank), VOX (vocals). Those screens are panels the core describes (web/panels.js,
+ * web/panels_more.js), drawn by PanelView. On JAM the strip under the grid switches between the lane's SOUND knobs and
+ * ENHANCE, and holds MOTION recording. SAMPLES, DECK, MIDI LEARN and VOICE AI open as sheets over everything.
+ * Actions starting with '@' are handled here: tab:, jam:, sheet:, close, pick:<purpose>[:arg], mic, prompt:<what>:<title>.
  */
 public class MainActivity extends Activity implements JamView.Host, KnobsView.Host, BarsView.Host, PanelView.Host, Choreographer.FrameCallback {
-    private static final int REQ_LOAD = 7;
+    private static final int REQ_PICK = 7, REQ_MIC = 8;
     private BarsView bars;
     private JamView jam;
     private KnobsView knobs, fxKnobs;
@@ -52,6 +55,11 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private boolean panelDirty = true, tabsDirty = true, wasReady, playing;
     private long panelAt;
     private Midi midi;
+    private PanelView jamseg, enhPanel, sheet;
+    private View sheetBox;
+    private android.widget.ScrollView sheetScroll;
+    private String jamView = "sound", sheetName = null, pickPurpose = "", pickArg = "";
+    private int blobSeq = 0;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -69,9 +77,16 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         panel = new PanelView(this, this);
         tabs = new PanelView(this, this);
         tabs.name = "tabs";
+        jamseg = new PanelView(this, this);
+        jamseg.name = "jamseg";
+        enhPanel = new PanelView(this, this);
+        enhPanel.name = "enh";
         col.addView(bars, new LinearLayout.LayoutParams(-1, (int) Ui.dp(124)));
         col.addView(jam, new LinearLayout.LayoutParams(-1, 0, 1f));
+        col.addView(jamseg, new LinearLayout.LayoutParams(-1, (int) Ui.dp(38)));
         col.addView(knobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(196)));
+        col.addView(enhPanel, new LinearLayout.LayoutParams(-1, (int) Ui.dp(196)));
+        enhPanel.setVisibility(View.GONE);
         col.addView(panel, new LinearLayout.LayoutParams(-1, (int) Ui.dp(280)));
         col.addView(tabs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(50)));
         panel.setVisibility(View.GONE);
@@ -83,6 +98,15 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         menu = buildMenu();
         menu.setVisibility(View.GONE);
         root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
+        // sheets (SAMPLES, DECK, MIDI LEARN, VOICE AI): one panel in a scroll view over everything
+        sheet = new PanelView(this, this);
+        sheetScroll = new android.widget.ScrollView(this);
+        sheetScroll.setFillViewport(true);
+        sheetScroll.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
+        sheetScroll.setBackgroundColor(0xF60F0F13);
+        sheetBox = sheetScroll;
+        sheetBox.setVisibility(View.GONE);
+        root.addView(sheetBox, new FrameLayout.LayoutParams(-1, -1));
         toast = new TextView(this);
         toast.setTextColor(0xFF101010);
         toast.setTextSize(13);
@@ -126,6 +150,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setKnob(" + Core.s(lane) + "," + i + "," + v + ")"; }
         @Override public String done() { return "NATIVE.knobDone()"; }
         @Override public String throwJs(boolean on) { return Ui.isDrum(lane) ? null : "NATIVE.throwT(" + Core.s(lane) + "," + on + ")"; }
+        @Override public String grab(int i, boolean on) { return "NATIVE.knobGrab(" + Core.s(lane) + "," + i + "," + on + ")"; }
     };
     private final KnobsView.Binding fxBinding = new KnobsView.Binding() {
         @Override public String title() { return "SOUND  ·  ECHO, SPACE, RAVE CHAIN"; }
@@ -162,12 +187,16 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         menuButtons.rows.add(new MenuButtons.Row("TB 2 WAVE").add(saw2).add(sqr2));
         menuButtons.rows.add(new MenuButtons.Row("PROJECT")
                 .add(new MenuButtons.Btn("SAVE", Ui.TEXT, () -> action("NATIVE.saveProject()")))
-                .add(new MenuButtons.Btn("LOAD", Ui.TEXT, this::pickProject)));
+                .add(new MenuButtons.Btn("LOAD", Ui.TEXT, () -> pick("project", ""))));
+        menuButtons.rows.add(new MenuButtons.Row("SOUNDS & GEAR")
+                .add(new MenuButtons.Btn("SAMPLES", Ui.TEXT, () -> { closeMenu(); openSheet("samples"); }))
+                .add(new MenuButtons.Btn("DECK", 0xFFFF7700, () -> { closeMenu(); openSheet("deck"); }))
+                .add(new MenuButtons.Btn("MIDI LEARN", 0xFF3FD0E6, () -> { closeMenu(); openSheet("midi"); })));
         menuButtons.rows.add(new MenuButtons.Row("RECORD").add(rec));
         menuButtons.rows.add(new MenuButtons.Row("").add(new MenuButtons.Btn("CLOSE", Ui.ACID, this::closeMenu)));
         box.addView(menuButtons);
         TextView note = new TextView(this);
-        note.setText("SAVE writes the project to Downloads/ACID-X. In ACID-X use ⋮ → PROJECT → SAVE PROJECT, then LOAD it here to bring your patterns over. REC saves the master as a WAV in Downloads/ACID-X when you stop it.");
+        note.setText("SAVE writes the project, with its samples and vocals, to Downloads/ACID-X. In ACID-X use ⋮ → PROJECT → SAVE PROJECT, then LOAD it here to bring everything over. REC saves the master as a WAV in Downloads/ACID-X when you stop it.");
         note.setTextColor(Ui.TEXT2);
         note.setTextSize(11.5f);
         note.setPadding((int) Ui.dp(14), (int) Ui.dp(6), (int) Ui.dp(14), (int) Ui.dp(20));
@@ -181,21 +210,32 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     @Override public void openMenu() { menu.setVisibility(View.VISIBLE); menuDirty = true; }
     private void closeMenu() { menu.setVisibility(View.GONE); }
     @Override public void onBackPressed() {
-        if (menu.getVisibility() == View.VISIBLE) closeMenu();
+        if (sheetName != null) closeSheet();
+        else if (menu.getVisibility() == View.VISIBLE) closeMenu();
         else if (!tab.equals("jam")) setTab("jam");
         else super.onBackPressed();
     }
 
     // ---- tabs and panels ----
-    @Override public void local(String cmd) { if (cmd.startsWith("tab:")) setTab(cmd.substring(4)); }
+    @Override public void local(String cmd) {
+        if (cmd.startsWith("tab:")) setTab(cmd.substring(4));
+        else if (cmd.startsWith("jam:")) setJamView(cmd.substring(4));
+        else if (cmd.startsWith("sheet:")) openSheet(cmd.substring(6));
+        else if (cmd.equals("close")) closeSheet();
+        else if (cmd.startsWith("pick:")) { String[] a = cmd.substring(5).split(":", 2); pick(a[0], a.length > 1 ? a[1] : ""); }
+        else if (cmd.equals("mic")) mic();
+        else if (cmd.startsWith("prompt:")) { String[] a = cmd.substring(7).split(":", 2); prompt(a[0], a.length > 1 ? a[1] : ""); }
+    }
 
     private void setTab(String t) {
         tab = t;
         Core.post("NATIVE.tab(" + Core.s(t) + ")");
         tabsDirty = true;
         boolean isJam = t.equals("jam");
-        knobs.setVisibility(isJam ? View.VISIBLE : View.GONE);
-        if (isJam) { panel.setVisibility(View.GONE); jam.setVisibility(View.VISIBLE); refreshTabs(); return; }
+        knobs.setVisibility(isJam && !jamView.equals("enh") ? View.VISIBLE : View.GONE);
+        enhPanel.setVisibility(isJam && jamView.equals("enh") ? View.VISIBLE : View.GONE);
+        jamseg.setVisibility(isJam ? View.VISIBLE : View.GONE);
+        if (isJam) { panel.setVisibility(View.GONE); jam.setVisibility(View.VISIBLE); panelDirty = true; panelAt = 0; refreshTabs(); return; }
         panel.name = t;
         try { panel.setSpec(new JSONObject(Core.q("NATIVE.panel(" + Core.s(t) + ")"))); } catch (Exception ignored) {}
         boolean full = panel.spec != null && panel.spec.optBoolean("full");
@@ -217,44 +257,131 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         try { tabs.setSpec(new JSONObject(Core.q("NATIVE.panel('tabs')"))); } catch (Exception ignored) { tabsDirty = true; }
     }
 
+    /** Re-reads every panel on screen in one query (the tab's panel, the JAM strip, ENHANCE, an open sheet). */
     private void refreshPanel(long now) {
-        if (tab.equals("jam") || panel.touching() && now - panelAt < 250) return;
-        if (now - panelAt < 70) return;
+        java.util.List<PanelView> on = new java.util.ArrayList<>();
+        if (sheetName != null) on.add(sheet);
+        if (tab.equals("jam")) { on.add(jamseg); if (jamView.equals("enh")) on.add(enhPanel); }
+        else on.add(panel);
+        boolean touching = false;
+        for (PanelView v : on) touching |= v.touching();
+        if (touching && now - panelAt < 250 || now - panelAt < 70) return;
         panelAt = now;
         panelDirty = false;
+        StringBuilder q = new StringBuilder("[");
+        for (int i = 0; i < on.size(); i++) q.append(i > 0 ? "," : "").append("NATIVE.panel(").append(Core.s(on.get(i).name)).append(")");
         try {
-            String r = Core.q("NATIVE.panel(" + Core.s(tab) + ")");
+            String r = Core.q(q.append("]").toString());
             if (r == null || r.equals("null")) { panelDirty = true; return; }
-            panel.setSpec(new JSONObject(r));
+            JSONArray a = new JSONArray(r);
+            for (int i = 0; i < on.size(); i++) { JSONObject sp = a.optJSONObject(i); if (sp != null) on.get(i).setSpec(sp); }
+            if (sheetName != null && sheet.spec != null) {
+                int h = sheet.preferredHeight() + (int) Ui.dp(24);
+                if (sheet.getLayoutParams() != null && sheet.getLayoutParams().height != h) sheet.setLayoutParams(new FrameLayout.LayoutParams(-1, h));
+            }
         } catch (Exception ignored) { panelDirty = true; }
     }
 
-    private void pickProject() {
+    private boolean anyLive() {
+        return sheetName != null && sheet.spec != null && sheet.spec.optBoolean("live") || !tab.equals("jam") && panel.spec != null && panel.spec.optBoolean("live");
+    }
+
+    // ---- files, microphone, typed text ----
+    private void pick(String purpose, String arg) {
+        pickPurpose = purpose; pickArg = arg == null ? "" : arg;
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("*/*");
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
-        try { startActivityForResult(i, REQ_LOAD); } catch (Exception e) { showToast("NO FILE PICKER ON THIS PHONE", 3000); }
+        if (purpose.equals("project")) { i.setType("*/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"}); }
+        else i.setType("audio/*");
+        try { startActivityForResult(i, REQ_PICK); } catch (Exception e) { showToast("NO FILE PICKER ON THIS PHONE", 3000); }
     }
 
     @Override
     protected void onActivityResult(int req, int result, Intent data) {
         super.onActivityResult(req, result, data);
-        if (req != REQ_LOAD || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (req != REQ_PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
+        String purpose = pickPurpose, arg = pickArg;
         new Thread(() -> {
+            String name = "audio", mime = getContentResolver().getType(u);
+            try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) name = c.getString(0);
+            } catch (Exception ignored) {}
+            long cap = purpose.equals("project") ? 192L << 20 : 64L << 20;
             try (InputStream in = getContentResolver().openInputStream(u)) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] b = new byte[65536];
+                byte[] b = new byte[1 << 16];
                 int n;
-                while ((n = in.read(b)) > 0) out.write(b, 0, n);
-                String text = new String(out.toByteArray(), StandardCharsets.UTF_8);
-                Core.post("NATIVE.importText(" + Core.s(text) + ")");
-                dirty = true;
+                while ((n = in.read(b)) > 0) { out.write(b, 0, n); if (out.size() > cap) throw new java.io.IOException("too big"); }
+                String key = "in/" + (++blobSeq) + "-" + System.currentTimeMillis();
+                if (!Core.putBlob(key, out.toByteArray())) throw new java.io.IOException("store");
+                Core.post("NATIVE.fileIn(" + Core.s(key) + "," + Core.s(name) + "," + Core.s(mime == null ? "" : mime) + "," + Core.s(purpose) + "," + Core.s(arg) + ")");
+                dirty = true; panelDirty = true;
             } catch (Exception e) {
-                runOnUiThread(() -> showToast("COULD NOT READ THAT FILE", 3000));
+                runOnUiThread(() -> showToast(e.getMessage() != null && e.getMessage().equals("too big") ? "THAT FILE IS TOO BIG" : "COULD NOT READ THAT FILE", 3000));
             }
-        }, "acidx-load").start();
+        }, "acidx-pick").start();
+    }
+
+    private void mic() {
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+            return;
+        }
+        action("NATIVE.vocRec()");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != REQ_MIC) return;
+        if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) action("NATIVE.vocRec()");
+        else showToast("MICROPHONE NOT ALLOWED · ALLOW IT IN SETTINGS TO RECORD VOCALS", 4000);
+    }
+
+    private void prompt(String what, String title) {
+        android.widget.EditText in = new android.widget.EditText(this);
+        in.setSingleLine(!what.equals("eltext"));
+        if (what.equals("eltext")) { in.setMinLines(2); in.setMaxLines(6); }
+        in.setTextColor(0xFFFFFFFF);
+        int pad = (int) Ui.dp(18);
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(in);
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title).setView(box)
+                .setPositiveButton(what.equals("eltext") ? "GENERATE" : "SAVE", (d, w) -> {
+                    String v = in.getText().toString();
+                    if (v.trim().isEmpty()) return;
+                    action((what.equals("elkey") ? "NATIVE.elKey(" : "NATIVE.elSay(") + Core.s(v) + ")");
+                })
+                .setNegativeButton("CANCEL", null).show();
+    }
+
+    // ---- sheets ----
+    private void openSheet(String name) {
+        sheetName = name;
+        sheet.name = name;
+        Core.post("NATIVE.sheet(" + Core.s(name) + ")");
+        try { sheet.setSpec(new JSONObject(Core.q("NATIVE.panel(" + Core.s(name) + ")"))); } catch (Exception ignored) {}
+        sheet.setLayoutParams(new FrameLayout.LayoutParams(-1, sheet.preferredHeight() + (int) Ui.dp(24)));
+        sheetScroll.scrollTo(0, 0);
+        sheetBox.setVisibility(View.VISIBLE);
+        panelAt = 0;
+    }
+
+    private void closeSheet() {
+        sheetName = null;
+        sheetBox.setVisibility(View.GONE);
+        Core.post("NATIVE.sheet(null)");
+        dirty = true; panelDirty = true;
+    }
+
+    private void setJamView(String v) {
+        jamView = v;
+        Core.post("NATIVE.jamView(" + Core.s(v) + ")");
+        if (tab.equals("jam")) { knobs.setVisibility(v.equals("enh") ? View.GONE : View.VISIBLE); enhPanel.setVisibility(v.equals("enh") ? View.VISIBLE : View.GONE); }
+        panelDirty = true; panelAt = 0;
     }
 
     private String asset(String path) {
@@ -296,7 +423,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
             if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); }
             long now = System.currentTimeMillis();
             if (tabsDirty) refreshTabs();
-            if (panelDirty || playing && now - panelAt > 300) refreshPanel(now);
+            if (panelDirty || (playing || anyLive()) && now - panelAt > 300) refreshPanel(now);
             if (knobsDirty != null) { KnobsView v = knobsDirty; knobsDirty = null; v.knobs = new JSONArray(Core.q(v.binding.query())); v.invalidate(); }
             if (dirty) refresh();
             if (menuDirty && menu.getVisibility() == View.VISIBLE) refreshMenu();

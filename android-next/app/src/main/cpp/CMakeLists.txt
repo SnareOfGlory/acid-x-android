@@ -14,8 +14,8 @@ target_compile_options(pffft PRIVATE -O3 -w)
 
 add_library(acidxn SHARED
   acidn_jni.cpp
-  ${ROOT}/core/jshost.cpp
+  ${ROOT}/core/jshost.cpp ${ROOT}/core/media.cpp
   ${E}/wan.cpp ${E}/nodes.cpp ${E}/procs.cpp ${E}/conv.cpp)
-target_include_directories(acidxn PRIVATE ${E} ${ROOT}/core)
+target_include_directories(acidxn PRIVATE ${E} ${ROOT}/core ${ROOT}/third_party/dr_libs)
 target_compile_options(acidxn PRIVATE -O3 -Wall -Wno-unused-variable -Wno-unused-function -Wno-unused-private-field)
-target_link_libraries(acidxn oboe quickjs pffft android log m)
+target_link_libraries(acidxn oboe quickjs pffft mediandk android log m)

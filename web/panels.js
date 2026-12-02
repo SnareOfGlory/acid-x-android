@@ -36,12 +36,12 @@
     const m = ls('acidx.nxy', 'kaoss');
     $('xy-mode').value = XY_MODES.some(x => x[0] === m) ? m : 'kaoss';
     UI.xySnap = ls('acidx.nxySnap', '1') !== '0';
-    if (!['drums', 'bass', 'tb2'].includes(KEYS.voice)) KEYS.voice = 'bass';
+    if (!['drums', 'bass', 'tb2', 'slice'].includes(KEYS.voice)) KEYS.voice = 'bass';
   }
 
   // ---------------- tab bar ----------------
   function tabs() {
-    const L = [['jam', 'JAM'], ['tb', 'TB'], ['mix', 'MIX'], ['pads', 'PADS'], ['fx', 'FX'], ['xy', 'XY'], ['loops', 'LOOPS']];
+    const L = [['jam', 'JAM'], ['tb', 'TB'], ['mix', 'MIX'], ['pads', 'PADS'], ['fx', 'FX'], ['xy', 'XY'], ['loops', 'LOOPS'], ['vox', 'VOX']];
     return { cols: L.length, rows: [0], items: L.map(([id, l], i) => B([i, 0, 1, 1], l, '@tab:' + id, { on: UI.tab === id, style: 'tab' })) };
   }
 
@@ -67,13 +67,15 @@
 
   // ---------------- PADS: drums, 303 and TB 2 keys, REC ----------------
   function pads() {
-    const v = KEYS.voice === 'tb2' || KEYS.voice === 'drums' ? KEYS.voice : 'bass', dr = v === 'drums', items = [];
-    [['drums', 'DRUMS'], ['bass', '303'], ['tb2', 'TB 2']].forEach(([id, l], i) => items.push(B([i * 2.5, 0, 2.5, 1], l, 'NATIVE.padVoice(' + q(id) + ')', { on: v === id, hue: id === 'drums' ? '#ff7a45' : hue(id === 'tb2' ? 'acid2' : 'bass') })));
-    items.push(B([7.5, 0, 2, 1], 'SNAP', 'NATIVE.padSnap()', { on: !!APP.state.stab.snap, style: 'chip' }));
+    const v = ['tb2', 'drums', 'slice'].includes(KEYS.voice) ? KEYS.voice : 'bass', dr = v === 'drums', sl = v === 'slice', items = [];
+    [['drums', 'DRUMS'], ['bass', '303'], ['tb2', 'TB 2'], ['slice', 'VOX']].forEach(([id, l], i) => items.push(B([i * 1.9, 0, 1.9, 1], l, 'NATIVE.padVoice(' + q(id) + ')', { on: v === id, hue: id === 'drums' ? '#ff7a45' : id === 'slice' ? '#ff8fb0' : hue(id === 'tb2' ? 'acid2' : 'bass') })));
+    items.push(B([7.6, 0, 1.9, 1], 'SNAP', 'NATIVE.padSnap()', { on: !!APP.state.stab.snap, style: 'chip' }));
     items.push(B([9.5, 0, 2.5, 1], KEYS.rec ? '● REC ON' : '● REC', 'NATIVE.padRec()', { on: KEYS.rec, hue: RED }));
     if (dr) {
       items.push(T([0, 1, 1.8, 1], 'REPEAT', { size: 9.5 }));
       [[0, 'OFF'], [8, '1/8'], [16, '1/16'], [32, '1/32']].forEach(([n, l], i) => items.push(B([1.8 + i * 1.55, 1, 1.55, 1], l, 'NATIVE.padRep(' + n + ')', { on: KEYS.rep === n, style: 'chip' })));
+    } else if (sl) {
+      [['phrase', 'PHRASE'], [0, '1'], [1, '2'], [2, '3'], [3, '4']].forEach(([id, l], i) => items.push(B([i ? 1.6 + (i - 1) * 1.6 : 0, 1, 1.6, 1], l, 'NATIVE.padSlice(' + q(id) + ')', { on: KEYS.slice === id, style: 'chip', hue: '#ff8fb0' })));
     } else {
       items.push(B([0, 1, 1.4, 1], '−', 'NATIVE.padOct(-1)', { style: 'chip' }));
       items.push(T([1.4, 1, 1.8, 1], 'OCT ' + (KEYS.oct > 0 ? '+' : '') + KEYS.oct, { align: 'c', size: 10.5 }));
@@ -86,8 +88,8 @@
     if (dr) {
       DRUM_PADS.forEach((d, k) => pad(k, k < 3 ? [k * 4, 2, 4, 1] : [(k - 3) * 6, 3, 6, 1], d.label, KEYS.rep ? 'HOLD = ROLL 1/' + KEYS.rep : 'HIT HIGH = HARDER', hue(d.t), 0));
     } else {
-      const ks = keyNotes(), h = hue(v === 'tb2' ? 'acid2' : 'bass');
-      for (let k = 0; k < 8; k++) pad(k, [(k % 4) * 3, k < 4 ? 3 : 2, 3, 1], noteName(ks[k].n), k === 0 ? 'ROOT' : '', h, .45);
+      const ks = keyNotes(), h = sl ? '#ff8fb0' : hue(v === 'tb2' ? 'acid2' : 'bass');
+      for (let k = 0; k < 8; k++) pad(k, [(k % 4) * 3, k < 4 ? 3 : 2, 3, 1], sl ? (ks[k].i > 0 ? '+' : '') + ks[k].i + ' ST' : noteName(ks[k].n), sl ? (k === 0 ? (KEYS.slice === 'phrase' ? 'PHRASE' : 'SLICE ' + (KEYS.slice + 1)) : '') : k === 0 ? 'ROOT' : '', h, sl ? 0 : .45);
     }
     const midi = (typeof MX !== 'undefined' && MX.names && MX.names.length) ? 'MIDI: ' + MX.names.join(', ').toUpperCase() : 'MIDI: plug a USB keyboard or controller in (OTG) and it plays these pads';
     items.push(T([0, 4, 12, 1], midi, { size: 8.5, hue: MX && MX.names && MX.names.length ? ACID : DIM }));
@@ -241,6 +243,7 @@
     padRec() { KEYS.rec = !KEYS.rec; KEYS.lastIdx = null; if (KEYS.rec) { playTakeStart(); if (!APP.runtime.isPlaying) toast('PRESS PLAY, THEN PLAY THE PADS TO RECORD'); } },
     padRep(n) { KEYS.rep = n; keysSave(); },
     padOct(d) { KEYS.oct = Math.max(-1, Math.min(2, KEYS.oct + d)); },
+    padSlice(id) { KEYS.slice = id; keysSave && keysSave(); },
     padDown(k, pid, y) { keyDown(k, { pointerId: 'n' + pid, clientX: 1, clientY: 1 + Math.max(0, Math.min(1, y)) * 98 }, PADEL); },
     padUp(pid) { keyUp({ pointerId: 'n' + pid }); },
     // FX

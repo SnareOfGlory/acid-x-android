@@ -39,6 +39,12 @@ engine commands as the page does in Chrome (same events, values and relative tim
   STRIP, FILL, STUTTER, SQUELCH with 4-7 versions each picked at random, phrase-aware timing (builds land on 4-bar
   lines, BREAK resolves into a DROP), impacts, AUTO at phrase ends; WASH stays a toggle. Euclid, arp, poly, scale lock
   and the A/B crossfader are not coming to N.
+- Build 9 (pass 3, N): VOX tab (mic recording, import, ElevenLabs VOICE AI; auto trim + 4 slices with draggable marks;
+  phrase/slice pads, loop on bars, throw, vocal FX), PADS › VOX (slices up and down the keys, REC into the loop),
+  SAMPLES / DECK / MIDI LEARN sheets from ⋮, ENHANCE and MOTION recording under the JAM grid, projects save and load
+  with their audio. Audio files: core/media.cpp (dr_wav/dr_mp3/dr_flac, Android MediaCodec for M4A/OGG; decoded on a
+  worker thread straight into the engine), web/native_media.js (indexedDB on blob files, decodeAudioData, https fetch).
+  The stab voice stays retired (ACID-X retired it too: TRACE NO-STAB-01). Song arranger and director are not in N yet.
 
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),

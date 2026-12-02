@@ -3,6 +3,7 @@
 // usage: headless <bundle-dir> <out.wav> <seconds> [state.json] [log.jsonl]
 //   bundle-dir holds prelude.js shim.js app.js headless.js (tools/build_native_js.py writes them)
 #include <cmath>
+#include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -11,7 +12,12 @@
 #include <string>
 #include <vector>
 
+#include <deque>
+#include <mutex>
+#include <thread>
+#include <chrono>
 #include "../core/jshost.h"
+#include "../core/media.h"
 #include "wan.h"
 
 static std::string readFile(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
@@ -29,7 +35,7 @@ struct SimBridge : acid::Bridge {
     std::snprintf(b, sizeof b, "{\"sr\":%g,\"base\":%.6f,\"out\":0.010,\"running\":%s,\"t\":%.9f}", sr, 128.0 / sr, running ? "true" : "false", E ? E->frame / (double)sr : 0.0);
     return b;
   }
-  std::string open(const std::string&) override { delete E; E = new wan::Engine(sr); E->direct = false; running = true; return infoJson(); }
+  std::string open(const std::string&) override { delete E; E = new wan::Engine(sr); E->direct = false; running = true; if (hub) hub->attach(E); return infoJson(); }
   std::string cmd(const std::string& j) override {
     if (!E) return "{}";
     double now = E->frame / (double)sr;
@@ -49,6 +55,37 @@ struct SimBridge : acid::Bridge {
   void storeSet(const std::string& k, const std::string& v) override { store[k] = v; }
   void storeRemove(const std::string& k) override { store.erase(k); }
   std::string storeKeysJson() override { std::string s = "["; for (auto& kv : store) { if (s.size() > 1) s += ","; s += "\"" + kv.first + "\""; } return s + "]"; }
+  // files and audio: MediaHub in STATEDIR/blobs (or a temp dir); completions queue up for the main loop
+  acid::MediaHub* hub = nullptr;
+  std::mutex qmu;
+  std::deque<std::string> posted;
+  double micT0 = -1;
+  int micN = 0;
+  bool blobPut(const std::string& k, const uint8_t* d, size_t n) override { return hub->put(k, d, n); }
+  bool blobGet(const std::string& k, std::vector<uint8_t>& v) override { return hub->get(k, v); }
+  void blobDel(const std::string& k) override { hub->del(k); }
+  std::string blobKeysJson() override { return hub->keysJson(); }
+  int decodeStart(std::vector<uint8_t>&& b) override { return hub->start(std::move(b)); }
+  std::string decodeTake(int id) override { return hub->take(id, E); }
+  bool bufData(int nid, int ch, std::vector<float>& out) override { return hub->channel(nid, ch, out); }
+  void bufFree(int nid) override { hub->free(nid, E); }
+  // the desktop microphone sings four syllables (a stand-in voice) for as long as it records
+  std::string micStart() override { micT0 = vtMs; return ""; }
+  std::string micStop() override {
+    if (micT0 < 0) return "{\"err\":\"not recording\"}";
+    int msr = 44100; size_t n = (size_t)((vtMs - micT0) / 1000.0 * msr); micT0 = -1;
+    std::vector<float> m(n);
+    for (size_t i = 0; i < n; i++) { double t = i / (double)msr, syl = std::fmod(t, 0.5); int k = (int)(t / 0.5);
+      double f0 = 170 + 30 * (k % 4), env = syl > 0.05 && syl < 0.38 ? std::sin(M_PI * (syl - 0.05) / 0.33) : 0, ph = std::fmod(t * f0, 1.0);
+      double v = (2 * ph - 1) * 0.35 + 0.25 * std::sin(2 * M_PI * 700 * t) * (2 * ph - 1); m[i] = (float)(v * env * 0.6); }
+    auto w = acid::wavBytes(m.data(), m.size(), msr);
+    std::string key = "mic/" + std::to_string(++micN); hub->put(key, w.data(), w.size());
+    return "{\"key\":\"" + key + "\",\"len\":" + std::to_string(n) + ",\"sr\":" + std::to_string(msr) + "}";
+  }
+  double micLevel() override { return micT0 >= 0 ? 0.3 : 0; }
+  void drain(acid::JsHost& js) {
+    for (;;) { std::string e; { std::lock_guard<std::mutex> g(qmu); if (posted.empty()) break; e = posted.front(); posted.pop_front(); } js.call(e); }
+  }
 };
 
 int main(int argc, char** argv) {
@@ -57,6 +94,15 @@ int main(int argc, char** argv) {
   double secs = std::atof(argv[3]);
   SimBridge br;
   if (const char* s = std::getenv("SR")) br.sr = std::atof(s);
+  // STATEDIR keeps localStorage (store.json) and the blob files between runs
+  std::string stateDir = std::getenv("STATEDIR") ? std::getenv("STATEDIR") : "";
+  acid::MediaHub hub(stateDir.empty() ? "/tmp/acidx-blobs-" + std::to_string(::getpid()) : stateDir + "/blobs");
+  br.hub = &hub;
+  hub.postJs = [&br](const std::string& e) { std::lock_guard<std::mutex> g(br.qmu); br.posted.push_back(e); };
+  if (!stateDir.empty()) { std::string j = readFile(stateDir + "/store.json"); size_t p = 0;
+    while ((p = j.find("\n", p)) != std::string::npos) break;  // one "key\tvalue" per line
+    std::istringstream in(j); std::string line;
+    while (std::getline(in, line)) { size_t t = line.find('\t'); if (t != std::string::npos) { std::string v = line.substr(t + 1), o; for (size_t i = 0; i < v.size(); i++) { if (v[i] == '\\' && i + 1 < v.size()) { o += v[i + 1] == 'n' ? '\n' : v[i + 1]; i++; } else o += v[i]; } br.store[line.substr(0, t)] = o; } } }
   if (argc > 4 && std::string(argv[4]) != "-") br.store["acid-master-blaster-x-v3-2"] = readFile(argv[4]);
   if (argc > 5) br.logf = std::fopen(argv[5], "w");
   acid::JsHost js(&br);
@@ -72,8 +118,8 @@ int main(int argc, char** argv) {
     if (src.empty()) { std::fprintf(stderr, "missing %s\n", f); return 1; }
     if (!js.eval(src, f)) { std::fprintf(stderr, "failed in %s\n", f); return 1; }
   }
-  // let boot finish (loadState is async)
-  for (int i = 0; i < 50; i++) { br.vtMs += 1; js.runTimers(); }
+  // let boot finish (loadState is async; decodes come back from their threads)
+  for (int i = 0; i < 50; i++) { br.vtMs += 1; js.runTimers(); br.drain(js); }
   std::fprintf(stderr, "ready=%s\n", js.call("NATIVE.ready").c_str());
   if (const char* d = std::getenv("DUMP")) {  // "file=expr;;file=expr": writes each result (JSON) to its file
     std::string all = d; size_t a = 0;
@@ -102,7 +148,9 @@ int main(int argc, char** argv) {
     br.vtMs += qms;
     if (stopAt > 0 && br.vtMs >= stopAt * 1000 && br.vtMs - qms < stopAt * 1000) js.call("NATIVE.stop()");
     for (auto& a : at) if (br.vtMs >= a.first * 1000 && br.vtMs - qms < a.first * 1000) std::fprintf(stderr, "@%.2f %s -> %.300s\n", a.first, a.second.c_str(), js.call(a.second).c_str());
+    { size_t had; { std::lock_guard<std::mutex> g(br.qmu); had = br.posted.size(); } if (had) { br.drain(js); nextTimer = br.vtMs; } }
     if (br.vtMs >= nextTimer) { double n = js.runTimers(); nextTimer = n < 0 ? br.vtMs + 1000 : br.vtMs + n; }
+    if (std::getenv("WAITDECODE")) for (int w = 0; w < 200 && !br.posted.size() && js.call("globalThis.__decodePending?__decodePending():0") != "0"; w++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (br.E && br.running) br.E->renderQuantum(l, r); else { std::fill(l, l + 128, 0.f); std::fill(r, r + 128, 0.f); }
     L.insert(L.end(), l, l + 128); R.insert(R.end(), r, r + 128);
   }
@@ -119,6 +167,8 @@ int main(int argc, char** argv) {
   for (int i = 0; i < n; i++) { w16((short)std::lround(std::max(-1.f, std::min(1.f, L[i])) * 32767)); w16((short)std::lround(std::max(-1.f, std::min(1.f, R[i])) * 32767)); }
   std::fclose(f);
   if (br.logf) std::fclose(br.logf);
+  if (!stateDir.empty()) { std::string o; for (auto& kv : br.store) { o += kv.first + "\t"; for (char ch : kv.second) { if (ch == '\\') o += "\\\\"; else if (ch == '\n') o += "\\n"; else o += ch; } o += "\n"; }
+    FILE* sf = std::fopen((stateDir + "/store.json").c_str(), "w"); if (sf) { std::fputs(o.c_str(), sf); std::fclose(sf); } }
   std::fprintf(stderr, "batches %ld\n", br.batches);
   return 0;
 }

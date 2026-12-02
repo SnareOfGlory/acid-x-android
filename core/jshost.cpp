@@ -51,6 +51,56 @@ static JSValue n_save(JSContext* c, JSValueConst, int argc, JSValueConst* argv) 
 }
 static JSValue n_midi(JSContext* c, JSValueConst, int, JSValueConst*) { return jstr(c, B(c)->midiList()); }
 
+// ---- files and audio ----
+static bool bytesOf(JSContext* c, JSValueConst v, const uint8_t*& p, size_t& n) {
+  size_t sz = 0;
+  if (JS_IsNull(v) || JS_IsUndefined(v)) { p = nullptr; n = 0; return false; }
+  uint8_t* b = JS_GetArrayBuffer(c, &sz, v);
+  if (b) { p = b; n = sz; return true; }
+  JS_FreeValue(c, JS_GetException(c));
+  size_t off = 0, len = 0, bpe = 0;
+  JSValue ab = JS_GetTypedArrayBuffer(c, v, &off, &len, &bpe);
+  if (JS_IsException(ab)) { JS_FreeValue(c, JS_GetException(c)); return false; }
+  b = JS_GetArrayBuffer(c, &sz, ab);
+  JS_FreeValue(c, ab);
+  if (!b) { JS_FreeValue(c, JS_GetException(c)); return false; }
+  p = b + off; n = len;
+  return true;
+}
+static JSValue h_blobPut(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+  const uint8_t* p = nullptr; size_t n = 0;
+  if (argc < 2 || !bytesOf(c, argv[1], p, n)) return JS_FALSE;
+  return JS_NewBool(c, B(c)->blobPut(arg(c, argc, argv, 0), p, n));
+}
+static JSValue h_blobGet(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+  std::vector<uint8_t> v;
+  if (!B(c)->blobGet(arg(c, argc, argv, 0), v)) return JS_NULL;
+  return JS_NewArrayBufferCopy(c, v.data(), v.size());
+}
+static JSValue h_blobDel(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { B(c)->blobDel(arg(c, argc, argv, 0)); return JS_UNDEFINED; }
+static JSValue h_blobKeys(JSContext* c, JSValueConst, int, JSValueConst*) { return jstr(c, B(c)->blobKeysJson()); }
+static JSValue h_decode(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+  const uint8_t* p = nullptr; size_t n = 0;
+  if (argc < 1 || !bytesOf(c, argv[0], p, n) || !n) return JS_NewInt32(c, -1);
+  return JS_NewInt32(c, B(c)->decodeStart(std::vector<uint8_t>(p, p + n)));
+}
+static JSValue h_decodeTake(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { return jstr(c, B(c)->decodeTake(iarg(c, argc, argv, 0))); }
+static JSValue h_bufData(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+  std::vector<float> v;
+  if (!B(c)->bufData(iarg(c, argc, argv, 0), iarg(c, argc, argv, 1), v)) return JS_NULL;
+  return JS_NewArrayBufferCopy(c, reinterpret_cast<const uint8_t*>(v.data()), v.size() * sizeof(float));
+}
+static JSValue h_bufFree(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { B(c)->bufFree(iarg(c, argc, argv, 0)); return JS_UNDEFINED; }
+static JSValue h_micStart(JSContext* c, JSValueConst, int, JSValueConst*) { return jstr(c, B(c)->micStart()); }
+static JSValue h_micStop(JSContext* c, JSValueConst, int, JSValueConst*) { return jstr(c, B(c)->micStop()); }
+static JSValue h_micLevel(JSContext* c, JSValueConst, int, JSValueConst*) { return JS_NewFloat64(c, B(c)->micLevel()); }
+static JSValue h_http(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+  const uint8_t* p = nullptr; size_t n = 0;
+  std::vector<uint8_t> body;
+  if (argc > 4 && bytesOf(c, argv[4], p, n)) body.assign(p, p + n);
+  return JS_NewBool(c, B(c)->httpStart(iarg(c, argc, argv, 0), arg(c, argc, argv, 1), arg(c, argc, argv, 2), arg(c, argc, argv, 3), std::move(body)));
+}
+
 static void fn(JSContext* c, JSValue obj, const char* name, JSCFunction* f, int n) {
   JS_SetPropertyStr(c, obj, name, JS_NewCFunction(c, f, name, n));
 }
@@ -73,6 +123,9 @@ void JsHost::install() {
   JSValue h = JS_NewObject(ctx_);
   fn(ctx_, h, "log", h_log, 2); fn(ctx_, h, "now", h_now, 0); fn(ctx_, h, "wake", h_wake, 0);
   fn(ctx_, h, "storeGet", h_get, 1); fn(ctx_, h, "storeSet", h_set, 2); fn(ctx_, h, "storeRemove", h_rm, 1); fn(ctx_, h, "storeKeys", h_keys, 0);
+  fn(ctx_, h, "blobPut", h_blobPut, 2); fn(ctx_, h, "blobGet", h_blobGet, 1); fn(ctx_, h, "blobDel", h_blobDel, 1); fn(ctx_, h, "blobKeys", h_blobKeys, 0);
+  fn(ctx_, h, "decode", h_decode, 1); fn(ctx_, h, "decodeTake", h_decodeTake, 1); fn(ctx_, h, "bufData", h_bufData, 2); fn(ctx_, h, "bufFree", h_bufFree, 1);
+  fn(ctx_, h, "micStart", h_micStart, 0); fn(ctx_, h, "micStop", h_micStop, 0); fn(ctx_, h, "micLevel", h_micLevel, 0); fn(ctx_, h, "http", h_http, 5);
   JS_SetPropertyStr(ctx_, g, "__host", h);
   JSValue n = JS_NewObject(ctx_);
   fn(ctx_, n, "open", n_open, 1); fn(ctx_, n, "cmd", n_cmd, 1); fn(ctx_, n, "info", n_info, 0);

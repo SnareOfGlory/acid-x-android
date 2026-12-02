@@ -1,6 +1,8 @@
 prelude.js
 shim.js
+media.js
 midi.js
 app.js
 headless.js
 panels.js
+panels_more.js

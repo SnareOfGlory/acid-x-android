@@ -53,7 +53,9 @@ final class PanelView extends View {
 
     private static final class Touch {
         String key, type; float x0, y0; double v0; long t0; boolean moved, holdDone; String pid; Runnable hold; double lastV = Double.NaN;
+        int mark = -1;   // wave: the mark being dragged
     }
+    private final Map<String, double[]> liveMarks = new HashMap<>();
 
     private final Paint fill = Ui.fill(0), line = Ui.stroke(Ui.LINE2, Ui.dp(1)), txt = Ui.text(Ui.TEXT, 11f, true), sub = Ui.text(Ui.TEXT2, 8f, true);
     private final Paint ring = Ui.stroke(0xFF2C2C34, Ui.dp(4)), arc = Ui.stroke(Ui.ACID, Ui.dp(4)), ptr = Ui.stroke(0xFFEEEEEE, Ui.dp(2.4f));
@@ -72,7 +74,7 @@ final class PanelView extends View {
         items = s.optJSONArray("items");
         cols = Math.max(1, s.optInt("cols", 12));
         laidW = -1;
-        for (String k : clearLive) { live.remove(k); liveXY.remove(k); }
+        for (String k : clearLive) { live.remove(k); liveXY.remove(k); liveMarks.remove(k); }
         clearLive.clear();
         invalidate();
     }
@@ -196,6 +198,7 @@ final class PanelView extends View {
                 case "knob": drawKnob(c, it); break;
                 case "xy": drawXY(c, it); break;
                 case "cells": drawCells(c, it); break;
+                case "wave": drawWave(c, it); break;
                 default: break;
             }
         }
@@ -388,6 +391,50 @@ final class PanelView extends View {
         }
     }
 
+    /** a waveform: [min,max] per column, draggable marks (vocal start / chops / end), a playhead, tap to seek */
+    private double[] marksOf(JSONObject it) {
+        double[] live = liveMarks.get(key(it));
+        if (live != null) return live;
+        JSONArray m = it.optJSONArray("marks");
+        double[] o = new double[m == null ? 0 : m.length()];
+        for (int i = 0; i < o.length; i++) o[i] = m.optDouble(i);
+        return o;
+    }
+
+    private void drawWave(Canvas c, JSONObject it) {
+        int hue = color(it, Ui.ACID);
+        fill.setColor(0xFF0E0E12); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(8), fill);
+        JSONArray pk = it.optJSONArray("peaks");
+        double dur = Math.max(1e-6, it.optDouble("dur", 1));
+        double[] mk = marksOf(it);
+        float mid = rc.centerY(), half = rc.height() / 2f - Ui.dp(10);
+        if (pk != null && pk.length() >= 2) {
+            int n = pk.length() / 2;
+            float cw = rc.width() / n;
+            for (int i = 0; i < n; i++) {
+                float x = rc.left + i * cw;
+                double t = (i + .5) / n * dur;
+                boolean in = mk.length < 2 || t >= mk[0] && t <= mk[mk.length - 1];
+                fill.setColor(in ? Ui.alpha(hue, .9f) : Ui.alpha(hue, .28f));
+                float lo = (float) pk.optDouble(2 * i), hi = (float) pk.optDouble(2 * i + 1);
+                c.drawRect(x, mid - Math.max(hi, .004f) * half, x + Math.max(1, cw - .5f), mid - Math.min(lo, -.004f) * half, fill);
+            }
+        }
+        for (int i = 0; i < mk.length; i++) {
+            float x = rc.left + (float) (mk[i] / dur) * rc.width();
+            boolean edge = i == 0 || i == mk.length - 1;
+            fill.setColor(edge ? 0xFFFFFFFF : 0xFFFFD3E0);
+            c.drawRect(x - Ui.dp(1), rc.top + Ui.dp(4), x + Ui.dp(1), rc.bottom - Ui.dp(4), fill);
+            c.drawCircle(x, rc.top + Ui.dp(9), Ui.dp(7), fill);
+            txt.setColor(0xFF111111); txt.setTextSize(Ui.dp(8.5f));
+            Ui.center(c, edge ? (i == 0 ? "S" : "E") : String.valueOf(i), x, rc.top + Ui.dp(9), txt);
+        }
+        double play = it.optDouble("play", -1);
+        if (play >= 0) { float x = rc.left + (float) (play / dur) * rc.width(); fill.setColor(0xFFFFFFFF); c.drawRect(x - Ui.dp(1), rc.top, x + Ui.dp(1), rc.bottom, fill); }
+        String l = it.optString("label");
+        if (!l.isEmpty()) { txt.setColor(Ui.TEXT3); fit(txt, l, rc.width() - Ui.dp(12), 9f); Ui.center(c, l, rc.centerX(), rc.bottom - Ui.dp(8), txt); }
+    }
+
     // ---------------- touch ----------------
     private JSONObject hit(float x, float y) {
         if (items == null) return null;
@@ -431,6 +478,7 @@ final class PanelView extends View {
         Touch t = new Touch();
         t.key = key(it); t.type = it.optString("t"); t.x0 = x; t.y0 = y; t.t0 = now;
         touches.put(pointer, t);
+        if (!"btn".equals(t.type) && !"cells".equals(t.type) && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         switch (t.type) {
             case "btn": {
                 pressed.add(t.key);
@@ -476,6 +524,15 @@ final class PanelView extends View {
                 fire(it.optString("down").replace("{x}", num3(fx)).replace("{y}", num3(fy)));
                 break;
             }
+            case "wave": {   // grab the nearest mark (within 26 dp), else a tap seeks
+                rect(it, rc);
+                double[] mk = marksOf(it);
+                double dur = Math.max(1e-6, it.optDouble("dur", 1));
+                float best = Ui.dp(26);
+                for (int i = 0; i < mk.length; i++) { float d = Math.abs(rc.left + (float) (mk[i] / dur) * rc.width() - x); if (d < best) { best = d; t.mark = i; } }
+                if (t.mark >= 0) liveMarks.put(t.key, mk.clone());
+                break;
+            }
             default: break;
         }
         invalidate();
@@ -497,6 +554,16 @@ final class PanelView extends View {
             float span = "fader".equals(t.type) ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp(170);
             double v = Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
             if (v != t.lastV) { t.lastV = v; live.put(t.key, v); fire(it.optString("set").replace("{v}", num(v))); invalidate(); }
+        } else if ("wave".equals(t.type) && t.mark >= 0) {
+            rect(it, rc);
+            double dur = Math.max(1e-6, it.optDouble("dur", 1)), tm = clamp01((x - rc.left) / rc.width()) * dur;
+            double[] mk = liveMarks.get(t.key);
+            if (mk != null && t.mark < mk.length) {
+                double lo = t.mark > 0 ? mk[t.mark - 1] + .02 : 0, hi = t.mark < mk.length - 1 ? mk[t.mark + 1] - .02 : dur;
+                mk[t.mark] = Math.max(lo, Math.min(hi, tm));
+                fire(it.optString("mark").replace("{i}", String.valueOf(t.mark)).replace("{t}", String.format(Locale.US, "%.4f", mk[t.mark])));
+                invalidate();
+            }
         } else if ("xy".equals(t.type)) {
             rect(it, rc);
             double fx = clamp01((x - rc.left) / rc.width()), fy = clamp01((y - rc.top) / rc.height());
@@ -544,6 +611,11 @@ final class PanelView extends View {
                 if (it != null) fire(it.optString("up"));
                 clearLive.add(t.key);
                 liveXY.remove(t.key);
+                break;
+            case "wave":
+                if (t.mark >= 0) { if (it != null) fire(it.optString("done")); clearLive.add(t.key); }   // the marks stay where you left them until the next read
+                else if (!cancel && !t.moved && it != null && rect(it, rc) && !it.optString("seek").isEmpty())
+                    fire(it.optString("seek").replace("{t}", String.format(Locale.US, "%.3f", clamp01((t.x0 - rc.left) / rc.width()) * it.optDouble("dur", 1))));
                 break;
             case "cells":
                 if (!cancel && !t.moved && it != null && rect(it, rc)) {

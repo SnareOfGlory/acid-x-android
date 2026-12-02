@@ -57,6 +57,7 @@
   const bufIds = new WeakMap();
   function bufferId(buf) {
     if (!buf) return null;
+    if (buf._nid) return buf._nid;  // ACID-X N: decoded natively, already in the engine
     let id = bufIds.get(buf);
     if (id) return id;
     id = nextBuf++;

@@ -10,9 +10,9 @@ app = max(scripts, key=len)
 assert 'class AcidAudioEngine' in app and 'async function boot()' in app
 os.makedirs(out, exist_ok=True)
 web = lambda n: open(os.path.join(ROOT, 'web', n), encoding='utf-8').read()
-# load order: stand-in browser, engine bridge, USB MIDI, the app, the native API, the play screens
-order = [('prelude.js', web('prelude.js')), ('shim.js', web('shim.js')), ('midi.js', web('midi_android.js')),
-         ('app.js', app), ('headless.js', web('headless.js')), ('panels.js', web('panels.js'))]
+# load order: stand-in browser, engine bridge, audio files, USB MIDI, the app, the native API, the play screens
+order = [('prelude.js', web('prelude.js')), ('shim.js', web('shim.js')), ('media.js', web('native_media.js')), ('midi.js', web('midi_android.js')),
+         ('app.js', app), ('headless.js', web('headless.js')), ('panels.js', web('panels.js')), ('panels_more.js', web('panels_more.js'))]
 for name, src in order:
     open(os.path.join(out, name), 'w', encoding='utf-8').write(src)
 open(os.path.join(out, 'scripts.txt'), 'w').write('\n'.join(n for n, _ in order) + '\n')
