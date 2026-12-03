@@ -15,7 +15,7 @@ import org.json.JSONObject;
  * Steps: tap toggles. Colours, accents (dot), slides (bar under) and the running step follow ACID-X.
  */
 final class JamView extends View {
-    interface Host { void action(String js); void selectLane(String t); }
+    interface Host { void action(String js); void selectLane(String t); void local(String cmd); }
 
     private final Host host;
     JSONObject jam;           // NATIVE.jam()
@@ -145,7 +145,8 @@ final class JamView extends View {
                 if (x < Ui.dp(38)) host.action("NATIVE.mute(" + Core.s(t) + ")");
                 else host.action("NATIVE.solo(" + Core.s(t) + ")");
             } else if (Ui.isDrum(t) && y > y0 + Ui.dp(20)) {
-                host.action("NATIVE.call('drumModelStep'," + Core.s(t) + ",1)");
+                if (t.equals("kick")) host.local("sheet:kicks");   // sixteen kicks: pick from a sheet, not by stepping
+                else host.action("NATIVE.call('drumModelStep'," + Core.s(t) + ",1)");
             } else host.selectLane(t);
             return;
         }

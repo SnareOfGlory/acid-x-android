@@ -45,6 +45,14 @@ engine commands as the page does in Chrome (same events, values and relative tim
   with their audio. Audio files: core/media.cpp (dr_wav/dr_mp3/dr_flac, Android MediaCodec for M4A/OGG; decoded on a
   worker thread straight into the engine), web/native_media.js (indexedDB on blob files, decodeAudioData, https fetch).
   The stab voice stays retired (ACID-X retired it too: TRACE NO-STAB-01). Song arranger and director are not in N yet.
+- Build 10 (both apps): the kicks (tools/patch_kicks.py + tools/kick_forge.js, TRACE KICK-FORGE-01). The DRUM-FORGE X
+  kick types replace the six kick voices: CLASSIC (rebuilt), DNB PUNCH / DNB HEAVY / ROLLER / NEURO, 909 / 808 / DEEP /
+  HOUSE / TECHNO / INDUSTRIAL / HARD PUNCH, HARDSTYLE / RAWSTYLE / GABBER / HARDCORE (old ids load as HARD PUNCH and
+  TECHNO). No noise or click layer, every envelope lands on 0 before its oscillator stops, levels matched to the old
+  kick. The click he heard "no matter what": choke() faded the previous kick with a ramp after a cancelAndHold that is a
+  no-op when nothing is scheduled later, so the ramp started from the previous hit and the tail dropped ~11 dB the moment
+  the next kick was scheduled (~110 ms before it), in Chrome and in the native engine alike; it is now an anchored
+  setTarget fade (open hats had the same early cut). N: tapping the kick's sound name opens a KICK sheet by family.
 
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),

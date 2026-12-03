@@ -145,6 +145,25 @@
     return { cols: 12, rows: [36, 44, 44, 44, 44, 52], items };
   }
 
+  // ---------------- KICKS (TRACE KICK-FORGE-01): every kick type, by family; tap one to hear it and use it ----------------
+  N.kickSet = id => { drumModelSet('kick', id); };
+  function kicks() {
+    const items = [], L = ACID_DRUM_MODELS.kick, cur = acidDrumModel('kick', APP.state.params.drm), rows = [36];
+    items.push(T([0, 0, 9, 1], 'KICK · tap one to hear it and use it', { size: 11, hue: TRACK_HUE.kick }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    let r = 1;
+    for (const g of [...new Set(L.map(m => m.grp))]) {
+      items.push(T([0, r, 12, 1], g, { size: 9.5, hue: DIM })); rows.push(22); r++;
+      const ms = L.filter(m => m.grp === g);
+      ms.forEach((m, i) => items.push(B([(i % 3) * 4, r + Math.floor(i / 3), 4, 1], m.name, 'NATIVE.kickSet(' + q(m.id) + ')', { style: 'chip', on: m.id === cur })));
+      for (let k = 0; k < Math.ceil(ms.length / 3); k++) rows.push(44);
+      r += Math.ceil(ms.length / 3);
+    }
+    const m = L.find(x => x.id === cur) || L[0];
+    items.push(T([0, r, 12, 1], m.name + ' · ' + m.desc + '. TUNE, DECAY, TONE, PUNCH and TRANS on the KICK knobs still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(46);
+    return { cols: 12, rows, items };
+  }
+
   // ---------------- DECK ----------------
   N.deckPlay = () => runT(async () => { await ensureAudio(); if (!engine.deck.buffer) return toast('LOAD AN AUDIO FILE INTO THE DECK'); if (engine.deck.isPlaying) engine.stopDeck(); else engine.startDeck(); });
   N.deckRewind = () => { const on = engine.deck.isPlaying; engine.stopDeck(); engine.deck.offset = 0; if (on) engine.startDeck(); };
@@ -237,7 +256,7 @@
     else if (k.dpitch) { DMO.touch[t] = !!on; if (!on) commit(false); }
   };
 
-  const more = { vox, eleven, samples, deck, midi, jamseg, enh };
+  const more = { vox, eleven, samples, deck, midi, jamseg, enh, kicks };
   const base = N.panel;
   N.panel = name => more[name] ? more[name]() : base(name);
 })();
