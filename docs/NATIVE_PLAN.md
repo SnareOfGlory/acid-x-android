@@ -53,6 +53,12 @@ engine commands as the page does in Chrome (same events, values and relative tim
   no-op when nothing is scheduled later, so the ramp started from the previous hit and the tail dropped ~11 dB the moment
   the next kick was scheduled (~110 ms before it), in Chrome and in the native engine alike; it is now an anchored
   setTarget fade (open hats had the same early cut). N: tapping the kick's sound name opens a KICK sheet by family.
+- Build 11 (both apps): KICK-FORGE-02 (tools/patch_kicks2.py re-syncs tools/kick_forge.js into the page). HARD TECHNO,
+  RUMBLE and HARDER, measured from his reference samples (8 hardcore techno kicks, 9 rumble kicks at 140, a harder kick
+  at 160): a tone held at full level for most of a beat (length follows the tempo), the pitch drop copied from the
+  references, distortion fitted to their harmonics (HARD TECHNO: hard clip + 300 Hz shelf; RUMBLE: its own ducked
+  reverb into a tanh drive + 240 Hz low-pass + clean sub; HARDER: the EQ -> drive x2 recipe with a bright punch and
+  asymmetric drive). Old RUMBLE projects now load the new RUMBLE.
 
 ## Passes (each ends with an APK to test)
 1. **Core + JAM**: engine core, sequencer, 303/TB 2/drums/mixer sound, transport (play, tempo, tap, swing),
