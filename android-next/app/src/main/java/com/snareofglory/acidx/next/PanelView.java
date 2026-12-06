@@ -181,8 +181,9 @@ final class PanelView extends View {
     }
 
     // ---------------- drawing ----------------
+    boolean reactiveSurface;
     @Override protected void onDraw(Canvas c) {
-        c.drawColor("tabs".equals(name) ? 0xFF0B0B0E : Ui.PANEL);
+        if (!reactiveSurface) c.drawColor("tabs".equals(name) ? 0xFF0B0B0E : Ui.PANEL);
         if ("tabs".equals(name)) { fill.setColor(0xFF2C2C35); c.drawRect(0, 0, getWidth(), Ui.dp(1), fill); }
         if (spec == null || items == null) return;
         layout();

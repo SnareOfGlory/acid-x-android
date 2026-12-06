@@ -42,7 +42,6 @@ final class BarsView extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(Ui.BG);
         boolean playing = jam != null && jam.optBoolean("playing");
         int bpm = jam == null ? 0 : jam.optInt("bpm");
         for (int i = 0; i < 7; i++) {

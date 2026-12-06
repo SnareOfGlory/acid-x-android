@@ -6,7 +6,10 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$root"
 mkdir -p "$work/java"
-"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror tests/reactive_meter_test.cpp -o "$work/meter"
+for name in pffft pffft_common; do
+    "${CC:-cc}" -std=c99 -O2 -w -Iengine/third_party/pffft -c "engine/third_party/pffft/$name.c" -o "$work/$name.o"
+done
+"${CXX:-c++}" -std=c++17 -O2 -Wall -Wextra -Werror -Iengine tests/reactive_meter_test.cpp "$work/pffft.o" "$work/pffft_common.o" -o "$work/meter"
 "$work/meter"
 java_dir=android-next/app/src/main/java/com/snareofglory/acidx/next
 javac --release 17 -Xlint:all -Werror -d "$work/java" "$java_dir/ReactiveEnvelope.java" "$java_dir/ReactiveFrameBudget.java" tests/ReactiveEnvelopeTest.java
@@ -39,23 +42,22 @@ import wave
 p = pathlib.Path(sys.argv[1])
 with (p / 'trace.csv').open() as f:
     rows = list(csv.reader(f))
-assert len(rows) == 360, f'expected 360 telemetry windows, got {len(rows)}'
+assert 350 <= len(rows) <= 360, f'expected approximately 30 Hz after warmup, got {len(rows)}'
 values = [tuple(map(int, row[1:])) for row in rows]
-assert all(0 <= value <= 255 for row in values for value in row)
-assert max(r[0] for r in values) > 100, 'expected percussive transients'
-assert max(r[1] for r in values) > 100, 'expected body envelope'
-assert max(r[2] for r in values) > 50, 'expected sustained energy'
+assert all(len(row) == 10 and all(0 <= v <= 31 for v in row) for row in values)
+assert max(v for row in values for v in row) >= 15, 'expected audible spectrum'
+assert len(set(values)) > 20, 'expected changing spectrum'
 with wave.open(str(p / 'on.wav'), 'rb') as w:
     assert w.getnchannels() == 2 and w.getframerate() == 48000
     samples = array.array('h', w.readframes(w.getnframes()))
     assert max(map(abs, samples)) > 5000, 'parity check must exercise non-silent audio'
 print('PASS: 12 seconds of non-silent real-engine output are byte-identical with visuals off/on')
-print('PASS: 360 bounded, responsive native telemetry packets')
+print('PASS: bounded, responsive ten-band spectrum telemetry')
 print('WAV SHA-256:', hashlib.sha256((p / 'on.wav').read_bytes()).hexdigest())
 with (p / 'dense-trace.csv').open() as f:
     dense = list(csv.reader(f))
-assert len(dense) == 360
-assert max(int(row[1]) for row in dense) > 100
+assert 350 <= len(dense) <= 360
+assert max(int(v) for row in dense for v in row[1:]) >= 15
 with wave.open(str(p / 'dense-on.wav'), 'rb') as w:
     samples = array.array('h', w.readframes(w.getnframes()))
     assert max(map(abs, samples)) > 5000

@@ -1,3 +1,17 @@
+# MF-uX reactive spectrum (build 14)
+
+Build 14 replaces the build-13 foreground glow with ten colored bars behind the performance controls. All previous modes are retained. SUBTLE limits height to 36% of the performance surface; REACTIVE limits it to 72%. Menus, sheets and navigation remain opaque; inactive grid cells are partially transparent so the background is visible.
+
+The audio callback only writes packed stereo PCM to a fixed lock-free ring; the UI polling thread uses two preallocated 2048-point PFFFT transforms to measure stereo band power. The display uses a fixed -60 to -6 dBFS mapping without adaptive peak normalization, with smoothed attack and release. Silence and stale packets fade to zero. The existing frame/xrun budget remains active. No synthesis, mixer, limiter, master-volume or transport behavior is changed.
+
+Run `bash tests/test_reactive.sh` for host unit tests, real-engine audio parity and spectrum validation. Use `bash tools/build_mfux_release.sh 14` with the existing Android toolchain to produce a verified signed APK. The dedicated Actions workflow exports build 14 without publishing to main.
+
+Physical-device acceptance: upgrade directly over build 13, try SUBTLE and REACTIVE with sparse and dense grooves, ensure every control remains legible and responsive, check that silence removes bars, and confirm menus, sheets, project loading and recording work. Test OFF against build 13 to distinguish audible compressor/mixer behavior from visual calibration. The application does not implement the proposed MIX overview in this build.
+
+## Historical build-13 implementation
+
+The following describes the superseded foreground glow, retained for reference.
+
 # ACID N × MF-uX — Phase 1: Reactive Interface
 
 Source baseline: `acid-x-android-main.zip`, original archive commit

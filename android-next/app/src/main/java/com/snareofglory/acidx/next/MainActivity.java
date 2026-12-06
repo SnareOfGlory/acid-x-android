@@ -98,13 +98,14 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
-        root.addView(col, new FrameLayout.LayoutParams(-1, -1));
-        // Above performance controls, below menus, sheets and toasts. Does not receive touch.
+        // TRACE MF-uX/P1.1: background first, then performance controls.
         reactive = new ReactiveView(this);
         reactiveMode = Math.max(ReactiveEnvelope.OFF, Math.min(ReactiveEnvelope.REACTIVE,
                 getPreferences(MODE_PRIVATE).getInt("reactive_visuals", ReactiveEnvelope.SUBTLE)));
         reactive.setMode(reactiveMode);
         root.addView(reactive, new FrameLayout.LayoutParams(-1, -1));
+        knobs.reactiveSurface = panel.reactiveSurface = jamseg.reactiveSurface = enhPanel.reactiveSurface = true;
+        root.addView(col, new FrameLayout.LayoutParams(-1, -1));
         menu = buildMenu();
         menu.setVisibility(View.GONE);
         root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
@@ -433,6 +434,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     public void doFrame(long frameTimeNanos) {
         Choreographer.getInstance().postFrameCallback(this);
         boolean ready = started && Core.ready();
+        reactive.setSurfaceBounds(jamseg.getVisibility() == View.VISIBLE ? jamseg.getTop() : panel.getTop(), tabs.getTop());
         reactive.frame(frameTimeNanos, ready && hasWindowFocus() && menu.getVisibility() != View.VISIBLE
                 && sheetBox.getVisibility() != View.VISIBLE);
         if (!ready) return;

@@ -30,6 +30,7 @@ final class KnobsView extends View {
     Binding binding;
     JSONArray knobs;
     int cols = 5;
+    boolean reactiveSurface;
     private final Paint ring = Ui.stroke(0xFF2C2C34, Ui.dp(4)), arc = Ui.stroke(Ui.ACID, Ui.dp(4)), cap = Ui.fill(0xFF1E1E24), ptr = Ui.stroke(0xFFEEEEEE, Ui.dp(2.4f));
     private final Paint label = Ui.text(Ui.TEXT2, 9.5f, true), value = Ui.text(Ui.ACID, 10.5f, true), title = Ui.text(Ui.TEXT, 11f, true);
     private final Paint pill = Ui.fill(0), pillTxt = Ui.text(0xFF101010, 10f, true), pillLine = Ui.stroke(Ui.LINE2, Ui.dp(1));
@@ -47,7 +48,7 @@ final class KnobsView extends View {
     private float[] throwBox() { return new float[]{getWidth() - Ui.dp(98), Ui.dp(3), getWidth() - Ui.dp(8), Ui.dp(27)}; }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(Ui.PANEL);
+        if (!reactiveSurface) c.drawColor(Ui.PANEL);
         int hue = binding.hue();
         arc.setColor(hue); value.setColor(hue); title.setColor(hue);
         c.drawText(binding.title(), Ui.dp(12), Ui.dp(19), title);

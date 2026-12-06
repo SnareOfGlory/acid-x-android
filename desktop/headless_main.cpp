@@ -144,7 +144,8 @@ int main(int argc, char** argv) {
   // Opt-in host-only instrumentation; audio buffers remain read-only.
   acid::ReactiveMeter visualMeter;
   FILE* visualTrace = nullptr;
-  uint32_t lastVisual = 0;
+  uint64_t lastVisual = 0;
+  double nextVisual = 0;
   if (const char* path = std::getenv("REACTIVE_TRACE")) {
     visualTrace = std::fopen(path, "w");
     if (!visualTrace) { std::perror("REACTIVE_TRACE"); return 1; }
@@ -165,10 +166,16 @@ int main(int argc, char** argv) {
     if (br.E && br.running) br.E->renderQuantum(l, r); else { std::fill(l, l + 128, 0.f); std::fill(r, r + 128, 0.f); }
     if (visualTrace) {
       visualMeter.process(l, r, 128, static_cast<int>(br.sr));
-      uint32_t packed = visualMeter.snapshot();
-      if (packed && packed != lastVisual) {
-        std::fprintf(visualTrace, "%.6f,%u,%u,%u\n", br.vtMs / 1000., packed & 255u, (packed >> 8) & 255u, (packed >> 16) & 255u);
-        lastVisual = packed;
+      if (br.vtMs >= nextVisual) {
+        nextVisual += 1000. / 30.;
+        const uint64_t packed = visualMeter.snapshot();
+        if (packed && packed != lastVisual) {
+          std::fprintf(visualTrace, "%.6f", br.vtMs / 1000.);
+          for (int b = 0; b < acid::ReactiveMeter::Bands; ++b)
+            std::fprintf(visualTrace, ",%u", unsigned((packed >> (5 * b)) & 31u));
+          std::fputc('\n', visualTrace);
+          lastVisual = packed;
+        }
       }
     }
     L.insert(L.end(), l, l + 128); R.insert(R.end(), r, r + 128);

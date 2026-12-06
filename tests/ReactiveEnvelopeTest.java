@@ -5,29 +5,28 @@ final class ReactiveEnvelopeTest {
         if (!good) throw new AssertionError(name);
         System.out.println("PASS: " + name);
     }
-    private static int packet(int seq, int p, int b, int d) { return (seq << 24) | (d << 16) | (b << 8) | p; }
+    private static long packet(int seq, int band, int v) { return ((long) seq << 50) | ((long) v << (5 * band)); }
 
     public static void main(String[] args) {
         ReactiveEnvelope e = new ReactiveEnvelope();
         long now = 1_000_000_000L;
-        e.accept(packet(128, 255, 255, 255), now);
+        e.accept(packet(8191, 9, 31), now);
         e.advance(now);
         e.advance(now += 16_000_000L);
-        require(e.pulse > 0 && e.pulse < .4f && e.pulse > e.body && e.body > e.density, "different attack envelopes and signed packet decoding");
+        require(e.height(9, ReactiveEnvelope.REACTIVE) > 0 && e.height(9, ReactiveEnvelope.REACTIVE) < .25f, "smooth bounded attack and upper-bit decoding");
+        require(e.height(0, ReactiveEnvelope.REACTIVE) == 0, "bands remain independent");
         for (int i = 0; i < 180; i++) {
-            e.accept(packet(i % 255 + 1, 255, 255, 255), now);
+            e.accept(packet(i + 1, 9, 31), now);
             e.advance(now += 16_000_000L);
         }
-        require(e.density > .99f && e.body > .99f && e.pulse > .99f, "all three envelopes converge");
-        require(e.wash(ReactiveEnvelope.REACTIVE) <= 8 && e.side(ReactiveEnvelope.REACTIVE, false) <= 60 && e.top(ReactiveEnvelope.REACTIVE, false) <= 60, "bounded wash and edge luminance");
-        require(e.side(ReactiveEnvelope.SUBTLE, false) < e.side(ReactiveEnvelope.REACTIVE, false) && e.side(ReactiveEnvelope.OFF, false) == 0, "OFF, SUBTLE and REACTIVE scale correctly");
-        require(e.top(ReactiveEnvelope.REACTIVE, true) < e.top(ReactiveEnvelope.REACTIVE, false), "reduced mode removes fast transient illumination");
-        int stale = packet(180, 255, 255, 255);
+        require(e.height(9, ReactiveEnvelope.REACTIVE) > .70f && e.height(9, ReactiveEnvelope.REACTIVE) <= .72f, "reactive bar height capped");
+        require(e.height(9, ReactiveEnvelope.SUBTLE) <= .36f && e.height(9, ReactiveEnvelope.OFF) == 0, "SUBTLE and OFF bound heights");
+        long stale = packet(181, 9, 31);
         e.accept(stale, now);
         for (int i = 0; i < 240; i++) { e.accept(stale, now); e.advance(now += 16_000_000L); }
-        require(e.wash(ReactiveEnvelope.REACTIVE) == 0 && e.side(ReactiveEnvelope.REACTIVE, false) == 0, "unchanged packet expires and fades to zero");
+        require(e.height(9, ReactiveEnvelope.REACTIVE) == 0, "stale packet fades to zero");
         e.clear();
-        require(e.pulse == 0 && e.body == 0 && e.density == 0, "lifecycle reset clears envelopes");
+        for (int i = 0; i < ReactiveEnvelope.BANDS; i++) require(e.height(i, ReactiveEnvelope.REACTIVE) == 0, "lifecycle clears band");
         ReactiveFrameBudget b = new ReactiveFrameBudget();
         int level = b.update(now);
         for (int i = 0; i < 90; i++) level = b.update(now += 33_333_333L);

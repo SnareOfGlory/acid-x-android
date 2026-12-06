@@ -35,6 +35,7 @@ final class Core {
     /** Read-only, lock-free visual telemetry; bypasses QuickJS and the control queue. */
     static native void setVisualMeterEnabled(boolean enabled);
     static native long visualMeter();
+    static native int visualXRuns();
     /** the USB MIDI inputs (JSON), answered when the core asks for MIDI access */
     static native void midiDevices(String json);
     /** bytes for the core to read by key (a picked file) */

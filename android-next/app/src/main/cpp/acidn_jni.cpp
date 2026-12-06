@@ -513,10 +513,12 @@ JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setVisualMeterEnabl
 }
 
 JNIEXPORT jlong JNICALL Java_com_snareofglory_acidx_next_Core_visualMeter(JNIEnv*, jclass) {
-  // Use a single JNI scalar call: upper 32 bits xrun count (-1 unsupported),
-  // lower 32 bits meter packet. No locks, allocations or stream access here.
-  const int32_t xruns = gAudio.visualXRuns.load(std::memory_order_relaxed);
-  return static_cast<jlong>(xruns) * 4294967296LL + gAudio.visualMeter.snapshot();
+  // TRACE MF-uX/P1.1: cached stereo FFT on the polling thread, not audio.
+  return static_cast<jlong>(gAudio.visualMeter.snapshot());
+}
+
+JNIEXPORT jint JNICALL Java_com_snareofglory_acidx_next_Core_visualXRuns(JNIEnv*, jclass) {
+  return gAudio.visualXRuns.load(std::memory_order_relaxed);
 }
 
 JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setForeground(JNIEnv*, jclass, jboolean fg) {

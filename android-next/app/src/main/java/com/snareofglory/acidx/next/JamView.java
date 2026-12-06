@@ -24,7 +24,7 @@ final class JamView extends View {
     String selected = "bass";
     int page = 0;
 
-    private final Paint stepOff = Ui.fill(0xFF17171C), stepLine = Ui.stroke(0xFF26262E, Ui.dp(1)), barLine = Ui.stroke(0xFF4A4A55, Ui.dp(1.5f));
+    private final Paint stepOff = Ui.fill(0xB31C1C22), stepLine = Ui.stroke(0xFF26262E, Ui.dp(1)), barLine = Ui.stroke(0xFF4A4A55, Ui.dp(1.5f));
     private final Paint fill = Ui.fill(0), white = Ui.fill(0xFFEEEEEE), headSel = Ui.fill(0xFF1E2410);
     private final Paint name = Ui.text(Ui.TEXT, 12.5f, true), small = Ui.text(Ui.TEXT2, 8.5f, true), note = Ui.text(0xFF101010, 9f, true);
     private final Paint ms = Ui.text(Ui.TEXT2, 10f, true), pageTxt = Ui.text(Ui.TEXT2, 10f, true), msBox = Ui.stroke(Ui.LINE2, Ui.dp(1));
@@ -49,7 +49,6 @@ final class JamView extends View {
     }
 
     @Override protected void onDraw(Canvas c) {
-        c.drawColor(Ui.BG);
         if (jam == null) { Ui.center(c, "LOADING…", getWidth() / 2f, getHeight() / 2f, name); return; }
         layout();
         int sc = stepCount(), pg = Math.min(page, pages() - 1);
