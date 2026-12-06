@@ -19,3 +19,8 @@ audio stack.
 ## Builds
 Every push to `main` builds a signed APK in GitHub Actions and publishes it as a release (`build-N`). The
 version code is the run number and all builds share one signing key, so each APK installs over the last.
+
+## ACID N × MF-uX — reactive interface
+
+See [Phase 1 implementation, verification, and build instructions](docs/MFUX_REACTIVE.md).
+The new dependency-free regression gate is `bash tests/test_reactive.sh`.

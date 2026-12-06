@@ -37,6 +37,7 @@
 #include "jshost.h"
 #include "media.h"
 #include "wan.h"
+#include "reactive_meter.h"
 
 namespace wan { std::string analyserData(Node* n, int kind); }
 
@@ -184,6 +185,8 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
   int32_t sampleRate = 0;
   float L[wan::Q], R[wan::Q];
   int pos = wan::Q;
+  acid::ReactiveMeter visualMeter;
+  std::atomic<int32_t> visualXRuns{-1};
 
   oboe::DataCallbackResult onAudioReady(oboe::AudioStream*, void* data, int32_t n) override {
     float* out = static_cast<float*>(data);
@@ -191,7 +194,12 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
     if (!e) { std::memset(out, 0, sizeof(float) * 2 * n); return oboe::DataCallbackResult::Continue; }
     if (tuner) tuner->tune();
     for (int i = 0; i < n; i++) {
-      if (pos == wan::Q) { e->renderQuantum(L, R); pos = 0; }
+      if (pos == wan::Q) {
+        e->renderQuantum(L, R);
+        // TRACE MF-uX/P1: observe the existing quantum; never modify output.
+        visualMeter.process(L, R, wan::Q, static_cast<int>(e->sr));
+        pos = 0;
+      }
       out[2 * i] = L[pos]; out[2 * i + 1] = R[pos]; pos++;
     }
     return oboe::DataCallbackResult::Continue;
@@ -213,6 +221,7 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
     if (r != oboe::Result::OK) { LOG("open failed: %s", oboe::convertToText(r)); stream.reset(); tuner.reset(); return false; }
     tuner.reset();
     stream = s;
+    visualXRuns.store(-1, std::memory_order_relaxed);
     if (sampleRate == 0) sampleRate = s->getSampleRate();
     s->setBufferSizeInFrames(s->getFramesPerBurst() * 2);
     tuner = std::make_unique<oboe::LatencyTuner>(*s);
@@ -274,7 +283,16 @@ class DeviceBridge : public acid::Bridge {
   std::string cmd(const std::string& j) override {
     wan::Engine* e = gAudio.engine.load();
     if (!e) return "{}";
-    if (gAudio.stream) { auto x = gAudio.stream->getXRunCount(); if (x) e->underruns = x.value(); }
+    if (gAudio.stream) {
+      auto x = gAudio.stream->getXRunCount();
+      if (x) {
+        e->underruns = x.value();
+        // Reuse the existing Oboe query, on the control thread only.
+        gAudio.visualXRuns.store(x.value(), std::memory_order_relaxed);
+      } else {
+        gAudio.visualXRuns.store(-1, std::memory_order_relaxed);
+      }
+    }
     return e->handle(j.data(), j.size(), e->frame / (double)e->sr);
   }
   std::string info() override { return gAudio.infoJson(); }
@@ -487,6 +505,18 @@ JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_httpDone(JNIEnv* en
   std::string e = err ? q(jstr(env, err)) : "null";
   std::string call = "__httpDone(" + std::to_string(id) + "," + std::to_string(status) + "," + q(jstr(env, headers)) + "," + e + ")";
   gCtl->post([call] { gCtl->js->call(call); });
+}
+
+// TRACE MF-uX/P1: independent scalar JNI bridge, no JS/control-thread queries.
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setVisualMeterEnabled(JNIEnv*, jclass, jboolean enabled) {
+  gAudio.visualMeter.setEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jlong JNICALL Java_com_snareofglory_acidx_next_Core_visualMeter(JNIEnv*, jclass) {
+  // Use a single JNI scalar call: upper 32 bits xrun count (-1 unsupported),
+  // lower 32 bits meter packet. No locks, allocations or stream access here.
+  const int32_t xruns = gAudio.visualXRuns.load(std::memory_order_relaxed);
+  return static_cast<jlong>(xruns) * 4294967296LL + gAudio.visualMeter.snapshot();
 }
 
 JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setForeground(JNIEnv*, jclass, jboolean fg) {

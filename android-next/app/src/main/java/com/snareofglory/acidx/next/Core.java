@@ -32,6 +32,9 @@ final class Core {
     static native void post(String expr);
     static native boolean ready();
     static native void setForeground(boolean fg);
+    /** Read-only, lock-free visual telemetry; bypasses QuickJS and the control queue. */
+    static native void setVisualMeterEnabled(boolean enabled);
+    static native long visualMeter();
     /** the USB MIDI inputs (JSON), answered when the core asks for MIDI access */
     static native void midiDevices(String json);
     /** bytes for the core to read by key (a picked file) */

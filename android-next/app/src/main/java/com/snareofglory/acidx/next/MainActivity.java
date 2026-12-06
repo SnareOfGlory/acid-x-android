@@ -42,7 +42,11 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private MenuButtons menuButtons;
     private View menu;
     private TextView toast;
-    private boolean dirty = true, started, menuDirty;
+    private boolean dirty = true, menuDirty;
+    private volatile boolean started;
+    private ReactiveView reactive;
+    private int reactiveMode;
+    private MenuButtons.Btn[] reactiveButtons;
     private KnobsView knobsDirty;
     private String lane = "bass";
     private long toastUntil;
@@ -95,6 +99,12 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        // Above performance controls, below menus, sheets and toasts. Does not receive touch.
+        reactive = new ReactiveView(this);
+        reactiveMode = Math.max(ReactiveEnvelope.OFF, Math.min(ReactiveEnvelope.REACTIVE,
+                getPreferences(MODE_PRIVATE).getInt("reactive_visuals", ReactiveEnvelope.SUBTLE)));
+        reactive.setMode(reactiveMode);
+        root.addView(reactive, new FrameLayout.LayoutParams(-1, -1));
         menu = buildMenu();
         menu.setVisibility(View.GONE);
         root.addView(menu, new FrameLayout.LayoutParams(-1, -1));
@@ -139,7 +149,6 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
             Core.start(store.getAbsolutePath(), scripts);
             started = true;
         }, "acidx-boot").start();
-        Choreographer.getInstance().postFrameCallback(this);
     }
 
     // ---- bindings for the two knob strips ----
@@ -193,6 +202,16 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 .add(new MenuButtons.Btn("DECK", 0xFFFF7700, () -> { closeMenu(); openSheet("deck"); }))
                 .add(new MenuButtons.Btn("MIDI LEARN", 0xFF3FD0E6, () -> { closeMenu(); openSheet("midi"); })));
         menuButtons.rows.add(new MenuButtons.Row("RECORD").add(rec));
+        reactiveButtons = new MenuButtons.Btn[]{
+                new MenuButtons.Btn("OFF", Ui.TEXT2, () -> setReactiveMode(ReactiveEnvelope.OFF)),
+                new MenuButtons.Btn("SUBTLE", Ui.ACID, () -> setReactiveMode(ReactiveEnvelope.SUBTLE)),
+                new MenuButtons.Btn("REACTIVE", Ui.ACID, () -> setReactiveMode(ReactiveEnvelope.REACTIVE))};
+        MenuButtons.Row visuals = new MenuButtons.Row("VISUALS");
+        for (int i = 0; i < reactiveButtons.length; i++) {
+            reactiveButtons[i].active = i == reactiveMode;
+            visuals.add(reactiveButtons[i]);
+        }
+        menuButtons.rows.add(visuals);
         menuButtons.rows.add(new MenuButtons.Row("").add(new MenuButtons.Btn("CLOSE", Ui.ACID, this::closeMenu)));
         box.addView(menuButtons);
         TextView note = new TextView(this);
@@ -207,7 +226,15 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         return sv;
     }
 
-    @Override public void openMenu() { menu.setVisibility(View.VISIBLE); menuDirty = true; }
+    private void setReactiveMode(int mode) {
+        reactiveMode = mode;
+        reactive.setMode(mode);
+        for (int i = 0; i < reactiveButtons.length; i++) reactiveButtons[i].active = i == mode;
+        menuButtons.invalidate();
+        getPreferences(MODE_PRIVATE).edit().putInt("reactive_visuals", mode).apply();
+    }
+
+    @Override public void openMenu() { reactive.suspend(); menu.setVisibility(View.VISIBLE); menuDirty = true; }
     private void closeMenu() { menu.setVisibility(View.GONE); }
     @Override public void onBackPressed() {
         if (sheetName != null) closeSheet();
@@ -405,7 +432,10 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     @Override
     public void doFrame(long frameTimeNanos) {
         Choreographer.getInstance().postFrameCallback(this);
-        if (!started || !Core.ready()) return;
+        boolean ready = started && Core.ready();
+        reactive.frame(frameTimeNanos, ready && hasWindowFocus() && menu.getVisibility() != View.VISIBLE
+                && sheetBox.getVisibility() != View.VISIBLE);
+        if (!ready) return;
         try {
             JSONArray fr = new JSONArray(Core.q("[NATIVE.events(),NATIVE.playhead(),NATIVE.ready]"));
             JSONArray ev = fr.optJSONArray(0);
@@ -457,7 +487,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         saw2.active = !"square".equals(waves.optString("syn2")); sqr2.active = !saw2.active;
         recording = o.optBoolean("rec");
         rec.active = recording;
-        menuButtons.rows.get(3).btns.set(0, rec);
+        // rec is already in its own row; never replace a button in SOUNDS & GEAR.
         menuButtons.invalidate();
     }
 
@@ -480,6 +510,16 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     }
 
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) hideSystemBars(); }
-    @Override protected void onStart() { super.onStart(); Core.setForeground(true); }
-    @Override protected void onStop() { Core.setForeground(false); if (started && Core.ready()) Core.post("saveState()"); super.onStop(); }
+    @Override protected void onStart() {
+        super.onStart();
+        Core.setForeground(true);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+    @Override protected void onStop() {
+        Choreographer.getInstance().removeFrameCallback(this);
+        reactive.suspend();
+        Core.setForeground(false);
+        if (started && Core.ready()) Core.post("saveState()");
+        super.onStop();
+    }
 }

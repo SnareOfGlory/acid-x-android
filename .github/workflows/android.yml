@@ -29,6 +29,9 @@ jobs:
           python3 tools/build_web.py
           python3 tools/build_native_js.py
 
+      - name: MF-uX reactive meter and real-engine regression tests
+        run: bash tests/test_reactive.sh
+
       - name: Build release APK
         working-directory: android
         run: gradle --no-daemon --stacktrace assembleRelease

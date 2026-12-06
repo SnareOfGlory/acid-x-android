@@ -14,3 +14,6 @@ android-next/build/
 android-next/app/build/
 android-next/app/.cxx/
 android-next/local.properties
+
+# Verified MF-uX release artifacts
+/dist/

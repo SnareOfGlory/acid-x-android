@@ -2,14 +2,17 @@ plugins {
     id 'com.android.application'
 }
 
-// every CI build gets a higher version code, so each APK installs over the previous one
-def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+// TRACE MF-uX release: explicit version for signed, upgrade-compatible local/CI builds.
+// Existing CI run-number behavior remains unchanged when the override is absent.
+def buildNumber = (findProperty('mfuxVersionCode') ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
 def signing = new Properties()
 file('../../android/keystore/signing.properties').withInputStream { signing.load(it) }
 
 android {
     namespace 'com.snareofglory.acidx.next'
     compileSdk 35
+    // SRC https://developer.android.com/build/releases/agp-8-7-0-release-notes
+    ndkVersion '27.0.12077973'
 
     defaultConfig {
         applicationId 'com.snareofglory.acidx.next'

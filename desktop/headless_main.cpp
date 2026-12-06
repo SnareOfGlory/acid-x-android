@@ -18,6 +18,7 @@
 #include <chrono>
 #include "../core/jshost.h"
 #include "../core/media.h"
+#include "../core/reactive_meter.h"
 #include "wan.h"
 
 static std::string readFile(const std::string& p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
@@ -139,6 +140,16 @@ int main(int argc, char** argv) {
   double nextTimer = 0;
   long quanta = (long)(secs * br.sr / 128);
   float l[128], r[128];
+  // TRACE MF-uX/P1: exercise the exact Android meter against real engine output.
+  // Opt-in host-only instrumentation; audio buffers remain read-only.
+  acid::ReactiveMeter visualMeter;
+  FILE* visualTrace = nullptr;
+  uint32_t lastVisual = 0;
+  if (const char* path = std::getenv("REACTIVE_TRACE")) {
+    visualTrace = std::fopen(path, "w");
+    if (!visualTrace) { std::perror("REACTIVE_TRACE"); return 1; }
+    visualMeter.setEnabled(true);
+  }
   double stopAt = std::getenv("STOPAT") ? std::atof(std::getenv("STOPAT")) : -1;
   std::vector<std::pair<double, std::string>> at;  // AT="sec:expr|sec:expr" — expressions run at those times
   if (const char* a = std::getenv("AT")) { std::string all = a; size_t p = 0;
@@ -152,8 +163,17 @@ int main(int argc, char** argv) {
     if (br.vtMs >= nextTimer) { double n = js.runTimers(); nextTimer = n < 0 ? br.vtMs + 1000 : br.vtMs + n; }
     if (std::getenv("WAITDECODE")) for (int w = 0; w < 200 && !br.posted.size() && js.call("globalThis.__decodePending?__decodePending():0") != "0"; w++) std::this_thread::sleep_for(std::chrono::milliseconds(5));
     if (br.E && br.running) br.E->renderQuantum(l, r); else { std::fill(l, l + 128, 0.f); std::fill(r, r + 128, 0.f); }
+    if (visualTrace) {
+      visualMeter.process(l, r, 128, static_cast<int>(br.sr));
+      uint32_t packed = visualMeter.snapshot();
+      if (packed && packed != lastVisual) {
+        std::fprintf(visualTrace, "%.6f,%u,%u,%u\n", br.vtMs / 1000., packed & 255u, (packed >> 8) & 255u, (packed >> 16) & 255u);
+        lastVisual = packed;
+      }
+    }
     L.insert(L.end(), l, l + 128); R.insert(R.end(), r, r + 128);
   }
+  if (visualTrace) std::fclose(visualTrace);
   std::string evs = js.call("NATIVE.events().filter(e=>e.type!=='dirty')");
   std::fprintf(stderr, "events: %.600s\n", evs.c_str());
   std::fprintf(stderr, "playhead: %s\n", js.call("NATIVE.playhead()").c_str());
