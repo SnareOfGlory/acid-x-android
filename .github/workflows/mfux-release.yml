@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   verified-native-release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -17,8 +17,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.10.2'
-      - name: Install pinned Android toolchain
-        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'ndk;27.0.12077973' 'cmake;3.22.1'
+      # TRACE: build 12 (run 47238706840) successfully used AGP's SDK provisioning.
+      # SRC: https://developer.android.com/studio/projects/install-ndk
+      - name: Verify Android SDK location
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -d "$sdk/licenses"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "Using Android SDK at $sdk; Gradle will provision the pinned NDK and CMake."
       - name: Build and verify signed native APK
         run: bash tools/build_mfux_release.sh 13
       - uses: actions/upload-artifact@v4
