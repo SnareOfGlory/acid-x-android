@@ -65,3 +65,6 @@ print('PASS: 12 seconds of six-lane audio with live mutes and FX are byte-identi
 print('Dense WAV SHA-256:', hashlib.sha256((p / 'dense-on.wav').read_bytes()).hexdigest())
 
 PY
+
+# TRACE MIX-FLOW: reuse the built engine and bundle for mixer and gain regressions.
+python3 tests/test_mix_flow.py "$headless" "$work/js"

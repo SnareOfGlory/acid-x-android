@@ -195,7 +195,10 @@ final class PanelView extends View {
                 case "text": drawText(c, it); break;
                 case "btn": anyBlink |= it.optBoolean("blink"); drawBtn(c, it, blinkOn); break;
                 case "pad": drawPad(c, it); break;
-                case "fader": drawFader(c, it); break;
+                case "fader":
+                    if ("mixcell".equals(it.optString("style"))) drawMixCell(c, it);
+                    else drawFader(c, it);
+                    break;
                 case "knob": drawKnob(c, it); break;
                 case "xy": drawXY(c, it); break;
                 case "cells": drawCells(c, it); break;
@@ -307,6 +310,41 @@ final class PanelView extends View {
         Double v = live.get(key(it));
         if (v == null || Math.abs(v - it.optDouble("value", 0)) < 1e-9) return it.optString("text");
         return num(Math.round(v));
+    }
+
+    // TRACE MIX-FLOW-01: compact value cell. Existing fader gestures and IDs
+    // are reused, so the mixer sheet has no independent parameter state.
+    private void drawMixCell(Canvas c, JSONObject it) {
+        int hue = color(it, Ui.ACID);
+        double value = valueOf(it), def = it.optDouble("def", 0);
+        boolean changed = Math.abs(value - def) > .0001;
+        int col = changed ? hue : Ui.TEXT2;
+        fill.setColor(changed ? Ui.alpha(hue, .20f) : 0xFF1B1B21);
+        Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(5), fill);
+        if (changed) {
+            line.setColor(Ui.alpha(hue, .8f));
+            Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(5), line);
+        }
+        String s = it.optBoolean("hideDefault") && !changed ? "—" : mixCellText(it, value);
+        txt.setColor(col);
+        fit(txt, s, rc.width() - Ui.dp(5), 10f);
+        Ui.center(c, s, rc.centerX(), rc.centerY(), txt);
+    }
+
+    private String mixCellText(JSONObject it, double value) {
+        if (Math.abs(value - it.optDouble("value", 0)) < 1e-9) return it.optString("text");
+        int v = (int) Math.round(value);
+        switch (it.optString("page")) {
+            case "level": return v <= 0 ? "Off" : v == 80 ? "0 dB" :
+                    String.format(Locale.US, "%+.1f dB", 62 * Math.log10(v / 80.0));
+            case "pan": return v == 0 ? "C" : (v < 0 ? "L" : "R") + Math.abs(v);
+            case "filter": return v == 0 ? "Off" : (v < 0 ? "LP " : "HP ") + Math.abs(v);
+            case "pitch": return v == 0 ? "0" : (v > 0 ? "+" : "") + v + " st";
+            case "decay": return v > 0 ? "+" + v : String.valueOf(v);
+            case "tone": return v == 0 ? "Flat" : (v < 0 ? "Dark " : "Bright ") + Math.abs(v);
+            case "absolute": return String.valueOf(v);
+            default: return v == 0 ? "Off" : String.valueOf(v);
+        }
     }
 
     private void drawFader(Canvas c, JSONObject it) {
@@ -552,7 +590,9 @@ final class PanelView extends View {
         if ("fader".equals(t.type) || "knob".equals(t.type)) {
             rect(it, rc);
             double min = it.optDouble("min", 0), max = it.optDouble("max", 100);
-            float span = "fader".equals(t.type) ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp(170);
+            boolean mixcell = "mixcell".equals(it.optString("style"));
+            if (mixcell && !t.moved) return;
+            float span = "fader".equals(t.type) && !mixcell ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp(170);
             double v = Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
             if (v != t.lastV) { t.lastV = v; live.put(t.key, v); fire(it.optString("set").replace("{v}", num(v))); invalidate(); }
         } else if ("wave".equals(t.type) && t.mark >= 0) {

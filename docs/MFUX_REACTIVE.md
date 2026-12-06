@@ -1,3 +1,11 @@
+# Build 15 — MIX flow and steady master glue
+
+MIX retains its eight live fader pages; each chip displays the number of modified channels. The OVERVIEW button opens a fixed six-channel matrix (including the existing TONE parameter) with modified values highlighted. Drag a cell vertically, double-tap it to reset, or toggle MODIFIED ONLY to dim default values without moving cells. HOLD RESET CHANNELS resets displayed channel parameters including the two synth decays, but preserves master volume, mutes, solos and patterns. The synth decay reset baselines now use the project's factory parameters (303=40, TB2=30), rather than the old shared 44.
+
+LEVELING: STEADY is the default app preference. It corrects the master GLUE compressor's threshold-dependent static make-up gain at its existing gain stage, using the original GLUE=35 gain as reference. CLASSIC restores the former gain behavior. This is a below-knee gain correction, not dynamic RMS normalization. It intentionally preserves breakdowns, master volume, drum-bus compression, limiter, sound synthesis, and channel drive/pan behavior. The original native parameter scheduler and 50 ms smoothing are reused. No new audio nodes or audio-thread computations.
+
+The build's tests check mixer state/reset/defaults and measure the original versus corrected gain through the actual native compressor using a low-level test tone at GLUE 0, 35 and 100. They also compare original/steady groove output at the reference setting. Physical-device listening and touch/layout acceptance remain necessary. Build 14 spectrum visualization is unchanged.
+
 # MF-uX reactive spectrum (build 14)
 
 Build 14 replaces the build-13 foreground glow with ten colored bars behind the performance controls. All previous modes are retained. SUBTLE limits height to 36% of the performance surface; REACTIVE limits it to 72%. Menus, sheets and navigation remain opaque; inactive grid cells are partially transparent so the background is visible.

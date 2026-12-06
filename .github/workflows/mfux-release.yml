@@ -29,12 +29,12 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "Using Android SDK at $sdk; Gradle will provision the pinned NDK and CMake."
       - name: Build and verify signed native APK
-        run: bash tools/build_mfux_release.sh 14
+        run: bash tools/build_mfux_release.sh 15
       - uses: actions/upload-artifact@v4
         with:
-          name: ACID-X-N-MF-uX-verified-14
+          name: ACID-X-N-MF-uX-verified-15
           path: |
-            dist/ACID-X-N-MF-uX-14.apk
-            dist/ACID-X-N-MF-uX-14.apk.sha256
-            dist/ACID-X-N-MF-uX-14.apk.verification.txt
+            dist/ACID-X-N-MF-uX-15.apk
+            dist/ACID-X-N-MF-uX-15.apk.sha256
+            dist/ACID-X-N-MF-uX-15.apk.verification.txt
           if-no-files-found: error
