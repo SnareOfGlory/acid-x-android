@@ -7407,8 +7407,8 @@ function midiAutoProfile(){for(const n of MX.names){const pr=MIDI_PROFILES.find(
  *   (volume, pan, sustain, which MIDI tracks send by themselves) never get learned or auto-assigned. */
 MIDI_PROFILES.push({id:'mpck37',name:'AKAI MPC Key 37',match:/mpc\s*-?\s*key\s*-?\s*37/i,noPC:true,mpc:true,
   map:{'1':'syn.cutoff'},
-  toast:'KEYS PLAY THE 303 · PADS 1-8 DRUMS + PLAY/REC · 9-16 MOVES · FOLLOWS THE MPC CLOCK',
-  help:'Keys play the selected 303 line; pads (channel 10) play the drums, PLAY/STOP, REC and the moves; the MPC clock sets the tempo and starts/stops ACID-X. Mod wheel = CUTOFF, pitch wheel = master filter. LEARN maps Q-Links and the touch strip.'});
+  toast:'MPC KEY 37 · KEYS PLAY THE ACID LINE · PLAY ON THE MPC STARTS ACID-X IN TIME',
+  help:'Keys: write steps on the TB STEP screen, move the acid line while the loop plays, play the 303 when stopped. The MPC clock sets the tempo and starts/stops ACID-X. Mod wheel = CUTOFF. LEARN maps Q-Links and the touch strip. Pads on channel 10 are optional.'});
 const MIDI_NOLEARN=cc=>cc===0||cc===32||cc===6||cc===38||cc===7||cc===10||cc===64||(cc>=96&&cc<=101)||cc>=120;
 function midiCcLabel(k){if(k==null)return '—';const s=String(k),i=s.indexOf(':');return i<0?'CC '+s:'CC '+s.slice(i+1)+' · CH '+s.slice(0,i);}
 function midiIsMpc(prof){return prof?prof.id==='mpck37':MX.profile==='mpck37';}
@@ -7428,12 +7428,35 @@ function mpcPadOf(note){
   const k=MX.padNotes==='c-2'?note:note-36;if(k<0||k>63)return null;
   const bank=Math.floor(k/16),pad=k%16;return {bank,pad,a:(bank%2?MPC_B:MPC_A)[pad]};
 }
-function mpcNote(on,ch,note,vel){
-  if(ch!==9){
-    if(on&&KEYS.voice==='drums'){KEYS.voice='bass';keysSave();playSync();}
-    if(on)return midiNoteOn(ch,note,vel);
+/* TRACE MPC-KEY37-02: what the MPC keys do, by situation (no pads or REC needed):
+ *  - TB screen in STEP mode: each key writes the next step (velocity 100+ = accent, played legato = slide);
+ *  - loop playing: hold a key and the acid lines follow it (transpose, C3 = MIDI 60 = as written); let go = back;
+ *  - loop stopped: the key plays the 303 (or TB 2), as before. With REC on, recording / step programming as before. */
+const MKEY={held:[],prev:null,stepHeld:new Set()};
+function mpcKeyName(n){return ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][((n%12)+12)%12]+(Math.floor(n/12)-2);}
+function mpcTranspose(){
+  const r=APP.runtime,last=MKEY.held[MKEY.held.length-1];
+  if(last==null){r.tbTr=MKEY.prev??0;MKEY.prev=null;MX.mon='KEYS RELEASED → ACID LINE AS WRITTEN'+(r.tbTr?' ('+(r.tbTr>0?'+':'')+r.tbTr+')':'');}
+  else{if(MKEY.prev==null)MKEY.prev=r.tbTr||0;r.tbTr=clamp(last-60,-24,24);MX.mon='KEY '+mpcKeyName(last)+' → ACID LINE '+(r.tbTr>0?'+':'')+r.tbTr;}
+  r.tbTrPending=null;if(typeof tbSync==='function')tbSync();midiUiSync();
+}
+function mpcKey(on,ch,note,vel){
+  const r=APP.runtime;
+  if(on&&KEYS.voice==='drums'){KEYS.voice='bass';keysSave();playSync();}
+  if(!on){
+    if(MKEY.stepHeld.delete(note))return;
+    if(MKEY.held.includes(note)){MKEY.held=MKEY.held.filter(x=>x!==note);return mpcTranspose();}
     return midiNoteOff(ch,note);
   }
+  if(TB.open&&TB.mode==='step'&&typeof NATIVE!=='undefined'&&NATIVE.stepWrite){
+    const n=clamp(note-36,-36,36),i=NATIVE.stepWrite(n,vel>=100,MKEY.stepHeld.size>0);MKEY.stepHeld.add(note);
+    MX.mon='STEP '+(i+1)+' ← '+noteName(n)+(vel>=100?' ACCENT':'')+(MKEY.stepHeld.size>1?' · SLIDE INTO IT':'');midiUiSync();return;
+  }
+  if(r.isPlaying&&!KEYS.rec){MKEY.held=MKEY.held.filter(x=>x!==note);MKEY.held.push(note);return mpcTranspose();}
+  return midiNoteOn(ch,note,vel);
+}
+function mpcNote(on,ch,note,vel){
+  if(ch!==9)return mpcKey(on,ch,note,vel);
   if(!on)return;const P=mpcPadOf(note);if(!P)return;
   MX.mon='PAD '+(P.bank?'ABCD'[P.bank]:'A')+(P.pad+1)+' (note '+note+') → '+mpcLabel(P.a);
   run(async()=>{await ensureAudio();mpcAct(P.a,vel);midiUiSync();})();
@@ -7507,13 +7530,16 @@ function midiSyncState(){const live=performance.now()-MSYNC.at<1500;return !MSYN
 function midiSyncToggle(){MSYNC.on=!MSYNC.on;lput('acidx.midiSync',MSYNC.on?'1':'0');toast(MSYNC.on?'MIDI SYNC ON: ACID-X FOLLOWS THE MPC CLOCK':'MIDI SYNC OFF',1800);midiSheetSync();}
 function midiNudge(d){MSYNC.nudge=clamp(Math.round(MSYNC.nudge+d),-60,60);lput('acidx.midiNudge',MSYNC.nudge);toast('NUDGE '+(MSYNC.nudge>0?'+':'')+MSYNC.nudge+' MS'+(MSYNC.nudge?MSYNC.nudge>0?' (ACID-X LATER)':' (ACID-X EARLIER)':''),1200);midiSheetSync();}
 function midiPadNotes(){MX.padNotes=MX.padNotes==='c-2'?'c1':'c-2';lput('acidx.mpcPads',MX.padNotes);midiSheetSync();}
-const MPC_SETUP=['On the MPC Key 37 (standalone), once:',
-  '1. Connect its USB port to the phone (USB-OTG adapter on the phone side).',
-  '2. Menu › Preferences › MIDI / Sync: Input Ports MPC Keyboard and MPC Pads: Global, Control, Track on. Output Ports USB MIDI Port 1: Sync and Track on. Sync Send: MIDI Clock.',
-  '3. Main: + New Track › Advanced: two MIDI tracks. Both: MIDI Output Port = USB MIDI Port 1. Keys track: input MPC Keyboard, channel 1. Pads track: input MPC Pads, channel 10.',
-  '4. Select the pads track › Pad Perform › press BANK A › Custom › Edit Pad Note Map › preset Chromatic C1 › Close.',
-  '5. Menu › Preferences › Sequencer › Rec Arm Behaviour: Multi. Then Menu › Track View: both tracks\' record-arm buttons red.',
-  'Then PLAY START on the MPC starts ACID-X in time, at the MPC tempo.'];
+const MPC_SETUP=['MPC SETUP (once, three settings)',
+  '1. Menu › Preferences › MIDI / Sync › Output Ports: USB MIDI Port 1, Sync and Track on. Sync Send: MIDI Clock.',
+  '2. Main › + New Track › MIDI. Set its MIDI Output Port to USB MIDI Port 1 (channel 1).',
+  '3. Menu › Track View: set that track\'s monitor button to IN, so the keys always come through. Keep that track selected.',
+  'Plug the MPC\'s USB into the phone. That\'s it: PLAY START on the MPC starts ACID-X in time.'];
+const MPC_KEYS_HELP=['YOUR MPC KEYS',
+  'TB screen in STEP: each key writes the next step. Hit hard = accent, play legato = slide.',
+  'Loop playing: hold a key and the acid line follows it (C3 = as written). Let go = back.',
+  'Loop stopped: the keys play the 303.'];
+const MPC_PADS_SETUP='Optional drum pads: a second MIDI track on channel 10 (input MPC Pads, output USB MIDI Port 1), Pad Perform › BANK A › Custom › Edit Pad Note Map › Chromatic C1, and Menu › Preferences › Sequencer › Rec Arm Behaviour: Multi with both tracks armed.';
 function midiMon(d){const st=d[0]??0,cmd=st&0xF0,ch=(st&15)+1;
   if(cmd===0x90&&d[2])return 'CH'+ch+' NOTE '+d[1]+' v'+d[2];if(cmd===0x80||cmd===0x90)return 'CH'+ch+' NOTE '+d[1]+' off';if(cmd===0xB0)return 'CH'+ch+' CC '+d[1]+' = '+d[2];
   if(cmd===0xE0)return 'CH'+ch+' PITCH WHEEL';if(cmd===0xC0)return 'CH'+ch+' PROGRAM '+(d[1]+1);if(st===0xFA)return 'START';if(st===0xFB)return 'CONTINUE';if(st===0xFC)return 'STOP';if(st===0xF2)return 'SONG POSITION '+(((d[2]??0)<<7)|(d[1]??0));return '';}

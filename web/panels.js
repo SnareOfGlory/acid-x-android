@@ -439,10 +439,14 @@
     // TB
     tbMode(m) { TB.mode = m; if (m !== 'trans') lset('acidx.ntbMode', m); },
     stepCur(i) { TB.scur = i; TB.mode = 'step'; },
-    stepKey(semi) {
-      hap(); const p = tbEnsure(), lane = p[tbL()], len = stepLen(), i = (TB.scur || 0) % len, n = clamp(-12 + semi + TB.oct * 12, -36, 36);
-      lane[i] = { ...C.createEmptyStep(), on: true, n, a: false, gate: 60 }; stepNote(lane[i], n);
-      TB.slast = i; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; tbAudition(n, false); stepTouch();
+    stepKey(semi) { hap(); G.NATIVE.stepWrite(clamp(-12 + semi + TB.oct * 12, -36, 36), false, false); },
+    /* writes note n (accent a) at the STEP cursor and moves on; slide = glide into it from the step before (MPC keys held legato) */
+    stepWrite(n, a, slide) {
+      const p = tbEnsure(), lane = p[tbL()], len = stepLen(), i = (TB.scur || 0) % len, prev = TB.slast != null ? lane[TB.slast] : null;
+      if (slide && prev && prev.on) stepGroupEnd(prev).s = true;
+      lane[i] = { ...C.createEmptyStep(), on: true, n, a: !!a, gate: 60 }; stepNote(lane[i], n);
+      TB.slast = i; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; tbAudition(n, !!a); stepTouch();
+      return i;
     },
     stepMod(kind) {
       hap(); const s = stepLast();

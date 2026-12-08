@@ -43,6 +43,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private View menu;
     private TextView toast;
     private SplashView splash;
+    private FrameLayout root;
+    private MenuButtons.Btn splashMine, splashOrig;
     private boolean dirty = true, menuDirty;
     private volatile boolean started;
     private ReactiveView reactive;
@@ -97,7 +99,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         panel.setVisibility(View.GONE);
         midi = new Midi(getApplicationContext());
 
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         // TRACE MF-uX/P1.1: background first, then performance controls.
         reactive = new ReactiveView(this);
@@ -131,7 +133,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         tl.bottomMargin = (int) Ui.dp(210);
         root.addView(toast, tl);
         // TRACE SPLASH-01: the opening screen on a fresh start (not when Android rebuilds the activity)
-        if (state == null) { splash = new SplashView(this, buildLabel()); root.addView(splash, new FrameLayout.LayoutParams(-1, -1)); }
+        if (state == null) showSplash(false);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -173,6 +175,51 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String done() { return "commit(false)"; }
         @Override public String throwJs(boolean on) { return null; }
     };
+
+    // ---- splash (TRACE SPLASH-01/02) ----
+    private File splashFile() { return new File(getFilesDir(), SplashView.CUSTOM_FILE); }
+    /** shows the opening screen over everything; preview = the app is already running (⋮ › SPLASH › PREVIEW) */
+    private void showSplash(boolean preview) {
+        if (splash != null && splash.showing()) return;
+        if (splash != null) root.removeView(splash);
+        splash = new SplashView(this, buildLabel(), splashFile());
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        toast.bringToFront();                                   // messages stay readable over the splash
+        if (preview) splash.ready();
+    }
+    private void splashButtons() {
+        boolean mine = splashFile().exists();
+        splashMine.active = mine; splashOrig.active = !mine;
+        if (menuButtons != null) menuButtons.invalidate();
+    }
+    private void splashOriginal() {
+        if (splashFile().delete()) showToast("ORIGINAL SPLASH IS BACK", 2200);
+        splashButtons();
+    }
+    /** your picked picture: copied into the app, checked that it decodes, then previewed */
+    private void splashPicked(Uri u) {
+        new Thread(() -> {
+            File tmp = new File(getFilesDir(), SplashView.CUSTOM_FILE + ".new");
+            String err = null;
+            try (InputStream in = getContentResolver().openInputStream(u); java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                byte[] b = new byte[1 << 16];
+                long total = 0;
+                int n;
+                while ((n = in.read(b)) > 0) { out.write(b, 0, n); total += n; if (total > (40L << 20)) { err = "THAT PICTURE IS TOO BIG (40 MB MAX)"; break; } }
+            } catch (Exception e) { err = "COULD NOT READ THAT FILE"; }
+            if (err == null && SplashView.load(this, tmp) == null) err = "THAT ISN'T A PICTURE ACID ULTIMA X CAN PLAY (GIF, WEBP, PNG OR JPEG)";
+            if (err == null && !tmp.renameTo(splashFile())) err = "COULD NOT SAVE IT";
+            if (err != null) tmp.delete();
+            final String e2 = err;
+            runOnUiThread(() -> {
+                if (e2 != null) { showToast(e2, 3500); return; }
+                splashButtons();
+                closeMenu();
+                showSplash(true);
+                showToast("YOUR SPLASH IS SET · IT PLAYS WHEN ACID ULTIMA X OPENS", 3500);
+            });
+        }, "acidx-splash").start();
+    }
 
     /** "BUILD 18 · v1.0.18" from the installed package (the CI build number is the version code) */
     private String buildLabel() {
@@ -228,6 +275,11 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 .add(new MenuButtons.Btn("DECK", 0xFFFF7700, () -> { closeMenu(); openSheet("deck"); }))
                 .add(new MenuButtons.Btn("MIDI LEARN", 0xFF3FD0E6, () -> { closeMenu(); openSheet("midi"); })));
         menuButtons.rows.add(new MenuButtons.Row("RECORD").add(rec));
+        splashMine = new MenuButtons.Btn("MY GIF", 0xFFFF4FD8, () -> pick("splash", ""));
+        splashOrig = new MenuButtons.Btn("ORIGINAL", Ui.ACID, this::splashOriginal);
+        menuButtons.rows.add(new MenuButtons.Row("SPLASH").add(splashMine).add(splashOrig)
+                .add(new MenuButtons.Btn("PREVIEW", Ui.TEXT, () -> { closeMenu(); showSplash(true); })));
+        splashButtons();
         reactiveButtons = new MenuButtons.Btn[]{
                 new MenuButtons.Btn("OFF", Ui.TEXT2, () -> setReactiveMode(ReactiveEnvelope.OFF)),
                 new MenuButtons.Btn("SUBTLE", Ui.ACID, () -> setReactiveMode(ReactiveEnvelope.SUBTLE)),
@@ -346,6 +398,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         if (purpose.equals("project")) { i.setType("*/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"}); }
+        else if (purpose.equals("splash")) { i.setType("image/*"); i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/gif", "image/webp", "image/png", "image/jpeg"}); }
         else i.setType("audio/*");
         try { startActivityForResult(i, REQ_PICK); } catch (Exception e) { showToast("NO FILE PICKER ON THIS PHONE", 3000); }
     }
@@ -356,6 +409,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         if (req != REQ_PICK || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         String purpose = pickPurpose, arg = pickArg;
+        if (purpose.equals("splash")) { splashPicked(u); return; }
         new Thread(() -> {
             String name = "audio", mime = getContentResolver().getType(u);
             try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {

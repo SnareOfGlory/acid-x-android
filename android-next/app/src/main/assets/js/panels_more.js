@@ -199,6 +199,7 @@
   N.midiNudge = d => midiNudge(d);
   N.midiPads = () => midiPadNotes();
   N.mpcPad = i => { run(async () => { await ensureAudio(); mpcAct(MPC_A[i], 100); })(); };
+  N.mpcShowPads = () => { MX.showPads = !MX.showPads; };
   const wrapH = (t, per) => Math.max(24, Math.ceil(t.length / per) * 14 + 10);
   function midi() {
     const items = [], rows = [36, 30, 40, 46];
@@ -213,21 +214,27 @@
     items.push(T([0, 3, 12, 1], MX.auto ? 'AUTO: each new knob you move takes the next free job below while this screen is open.' : 'Locked: nothing gets reassigned. LEARN gives a job to the next knob you move.', { size: 9, hue: DIM, wrap: true }));
     let row = 4, grp = '';
     if (mpc) {
+      // TRACE MPC-KEY37-02: the keys and the clock first, three MPC settings; the pad map only when asked for
       items.push(B([0, row, 3, 1], MSYNC.on ? 'SYNC ON' : 'SYNC OFF', 'NATIVE.midiSync()', { on: MSYNC.on, style: 'chip' }));
       items.push(B([3, row, 2, 1], 'NUDGE −', 'NATIVE.midiNudge(-2)', { style: 'chip' }));
       items.push(T([5, row, 2, 1], (MSYNC.nudge > 0 ? '+' : '') + MSYNC.nudge + ' ms', { size: 11, hue: MSYNC.nudge ? ACID : DIM }));
       items.push(B([7, row, 2, 1], 'NUDGE +', 'NATIVE.midiNudge(2)', { style: 'chip' }));
-      items.push(B([9, row, 3, 1], MX.padNotes === 'c-2' ? 'PADS C-2' : 'PADS C1', 'NATIVE.midiPads()', { style: 'chip' }));
+      items.push(B([9, row, 3, 1], MX.showPads ? 'PADS ▲' : 'PADS ▼', 'NATIVE.mpcShowPads()', { on: !!MX.showPads, style: 'chip' }));
       rows.push(40); row++;
       items.push(T([0, row, 12, 1], midiSyncState(), { size: 10, hue: MSYNC.on && performance.now() - MSYNC.at < 1500 ? ACID : DIM, wrap: true })); rows.push(30); row++;
-      items.push(T([0, row, 12, 1], 'MPC PADS (bank A) · tap one here to try it', { size: 9.5, hue: MIDIC })); rows.push(24); row++;
-      for (const r of [12, 8, 4, 0]) {
-        for (let c = 0; c < 4; c++) { const a = MPC_A[r + c]; items.push(B([c * 3, row, 3, 1], (r + c + 1) + ' ' + mpcLabel(a), 'NATIVE.mpcPad(' + (r + c) + ')', { style: 'chip', on: a.fn === 'rec' ? KEYS.rec : a.fn === 'play' ? !!APP.runtime.isPlaying : false })); }
-        rows.push(40); row++;
+      for (const [i, line] of MPC_KEYS_HELP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 10 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(i ? wrapH(line, 62) : 24); row++; }
+      for (const [i, line] of MPC_SETUP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 9.5 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(i ? wrapH(line, 66) : 24); row++; }
+      if (MX.showPads) {
+        items.push(B([9, row, 3, 1], MX.padNotes === 'c-2' ? 'PADS C-2' : 'PADS C1', 'NATIVE.midiPads()', { style: 'chip' }));
+        items.push(T([0, row, 9, 1], 'MPC PADS (bank A, channel 10) · tap one to try it', { size: 9.5, hue: MIDIC })); rows.push(36); row++;
+        for (const r of [12, 8, 4, 0]) {
+          for (let c = 0; c < 4; c++) { const a = MPC_A[r + c]; items.push(B([c * 3, row, 3, 1], (r + c + 1) + ' ' + mpcLabel(a), 'NATIVE.mpcPad(' + (r + c) + ')', { style: 'chip', on: a.fn === 'rec' ? KEYS.rec : a.fn === 'play' ? !!APP.runtime.isPlaying : false })); }
+          rows.push(40); row++;
+        }
+        const bb = 'BANK B: 1-8 LOOP P1-P8 · 9 KEYS→303 · 10 KEYS→TB 2 · 11 AUTO MOVES · 12 BACK · 13-16 MUTE KICK / SNARE / HATS / CLAP.';
+        items.push(T([0, row, 12, 1], bb, { size: 9, hue: DIM, wrap: true })); rows.push(wrapH(bb, 70)); row++;
+        items.push(T([0, row, 12, 1], MPC_PADS_SETUP, { size: 9, hue: DIM, wrap: true })); rows.push(wrapH(MPC_PADS_SETUP, 70)); row++;
       }
-      const bb = 'BANK B: 1-8 LOOP P1-P8 · 9 KEYS→303 · 10 KEYS→TB 2 · 11 AUTO MOVES · 12 BACK · 13-16 MUTE KICK / SNARE / HATS / CLAP. Keys: the 303 (or TB 2); stopped + REC = program it step by step (REST / BACK on pads 8 / B12).';
-      items.push(T([0, row, 12, 1], bb, { size: 9, hue: DIM, wrap: true })); rows.push(wrapH(bb, 70)); row++;
-      for (const [i, line] of MPC_SETUP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 9 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(wrapH(line, 70)); row++; }
     }
     items.push(T([0, row, 12, 1], 'LAST: ' + (MX.mon || '— play a key or pad, or move a knob'), { size: 10, hue: MX.mon ? ACID : DIM })); rows.push(28); row++;
     for (const t of MIDI_TARGETS) {
@@ -239,7 +246,7 @@
       items.push(B([10.4, row, 1.6, 1], '✕', 'NATIVE.midiUnmap(' + q(t.id) + ')', { style: 'chip', dim: cc === null }));
       rows.push(36); row++;
     }
-    items.push(T([0, row, 12, 1], mpc ? 'MPC map: pads on channel 10 by position, keys on any other channel; MIDI clock = tempo, PLAY START / STOP.' : 'Pads: channel 10 (kick 36, snare 38/40, clap 39, hat 42/44, open hat 46). Keys play the PADS voice; 100+ velocity = accent; stopped + REC = step programming. Program change 1–8 = loops. Start / Stop = PLAY / STOP.', { size: 9, hue: DIM, wrap: true }));
+    items.push(T([0, row, 12, 1], mpc ? 'MPC map: keys on channel 1 (any channel but 10), optional pads on channel 10; MIDI clock = tempo, PLAY START / STOP.' : 'Pads: channel 10 (kick 36, snare 38/40, clap 39, hat 42/44, open hat 46). Keys play the PADS voice; 100+ velocity = accent; stopped + REC = step programming. Program change 1–8 = loops. Start / Stop = PLAY / STOP.', { size: 9, hue: DIM, wrap: true }));
     rows.push(52);
     return { cols: 12, rows, items, scroll: true, live: mpc && MSYNC.on };
   }

@@ -50,3 +50,18 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   Shown on a fresh start only, at least 1.9 s, leaves with a 280 ms fade once the core is ready (gives up waiting at 8 s);
   a tap or Back skips it. Drawn in code; frames checked with an AWT-backed render of the same onDraw.
 - BUILD-LABEL-01: the ⋮ menu header shows "BUILD n · v1.0.n", read from the installed package (CI build number = version code).
+
+# Build 19 — your own splash GIF, simpler MPC keys
+
+- SPLASH-02: ⋮ › SPLASH › MY GIF picks a GIF / WebP / PNG / JPEG (40 MB max). It is copied into the app (files/splash_custom),
+  checked that it decodes, and previewed at once. Animated pictures play through at least once (replayed while the app
+  starts; 12 s cap), still pictures show for the usual 1.9 s; the name and build sit under it. ORIGINAL goes back to the
+  drawn splash, PREVIEW shows whichever is set. API 28+ decodes with ImageDecoder (animated); older Android shows it still.
+- MPC-KEY37-02: the keys no longer fight the running line. Found in the runner: a key held while the loop played sounded
+  for one 16th, then the 303 line's own notes took over (`[31, 12, -5, 0, 0]`). Now, by situation:
+  TB screen in STEP → each key writes the next step (100+ velocity = accent, legato = slide);
+  loop playing → hold a key and the acid lines follow it (transpose, MIDI 60 = as written, ±24), let go = back to what it was;
+  loop stopped → the key plays the 303 (REC recording / step programming unchanged).
+  Checked: held G3 turned the line `[0,12,-5,0,0,0]` into `[7,19,2,7,7,7]`, release restored it.
+- The MPC setup is three settings and one MIDI track (output USB MIDI Port 1 Track + Sync, Sync Send MIDI Clock; one MIDI
+  track to USB MIDI Port 1; its monitor set to IN). Pads on channel 10 are optional and folded away on the MIDI screen.
