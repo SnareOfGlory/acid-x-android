@@ -61,7 +61,7 @@ function mpcAct(a,vel){
     case 'play':if(r.isPlaying)stopTransport();else run(()=>startTransport('jam'))();return;
     case 'rec':KEYS.rec=!KEYS.rec;KEYS.lastIdx=null;MSTEP.idx=0;MSTEP.held.clear();if(KEYS.rec){playTakeStart();toast(r.isPlaying?'REC: PLAY KEYS AND PADS INTO THE LOOP':'STEP PROGRAMMING: EACH KEY WRITES THE NEXT STEP OF THE '+(KEYS.voice==='tb2'?'TB 2':'303')+' FROM STEP 1',3200);}else toast('REC OFF',1000);playSync();return;
     case 'rest':if(midiStepWriteOn())midiStepRest();else toast('REST: FOR STEP PROGRAMMING (STOPPED + REC)',1800);return;
-    case 'back':if(midiStepWriteOn()){const len=midiStepLen();MSTEP.idx=(MSTEP.idx-1+len)%len;toast('STEP '+(MSTEP.idx+1)+'/'+len,1000);}return;
+    case 'back':if(midiStepWriteOn()){const len=midiStepLen();midiStepGo((midiStepCur()-1+len)%len);toast('STEP '+(MSTEP.idx+1)+'/'+len,1000);}return;
     case 'k303':case 'ktb2':KEYS.voice=a.fn==='k303'?'bass':'tb2';keysSave();playSync();MSTEP.idx=0;toast('KEYS PLAY THE '+(a.fn==='k303'?'303':'TB 2'),1400);return;
     case 'auto':moveAutoToggle();return;
   }
@@ -71,19 +71,22 @@ const MSTEP={idx:0,held:new Map(),last:null};
 function midiStepWriteOn(){return KEYS.rec&&!APP.runtime.isPlaying&&(KEYS.voice==='bass'||KEYS.voice==='tb2');}
 function midiStepLen(){const p=APP.state.patterns[APP.state.currentPattern];return Math.max(1,(typeof patStepCount==='function'?patStepCount(p):p.stepCount)||16);}
 function midiStepLane(){return KEYS.voice==='tb2'?'acid2':'bass';}
+// one step cursor with N's TB STEP mode when it shows the same line (TRACE TB-STEP-01)
+function midiStepCur(){return TB.open&&TB.mode==='step'&&tbL()===midiStepLane()?(TB.scur||0):MSTEP.idx;}
+function midiStepGo(i,wrote){MSTEP.idx=i;if(tbL()===midiStepLane()){TB.scur=i;if(wrote!==undefined)TB.slast=wrote;}}
 function midiStepNote(note,vel){
-  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=MSTEP.idx%len,n=clamp(note-36,-36,36),a=vel>=100;
+  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len,n=clamp(note-36,-36,36),a=vel>=100;
   const slide=MSTEP.held.size>0&&MSTEP.last!==null&&p[lane][MSTEP.last]?.on;if(slide)p[lane][MSTEP.last].s=true;   // legato = slide into this step
   p[lane][i]={...C.createEmptyStep(),on:true,n,a,gate:60};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;
-  MSTEP.held.set(note,i);MSTEP.last=i;MSTEP.idx=(i+1)%len;
+  MSTEP.held.set(note,i);MSTEP.last=i;midiStepGo((i+1)%len,i);
   keyDown(0,{pointerId:'midi'+note,clientX:0,clientY:0,midiNote:note-36,midiVel:vel},document.querySelector('.play-pad')||document.body);
   MX.mon='STEP '+(i+1)+' ← '+noteName(n)+(a?' ACCENT':'')+(slide?' · SLIDE INTO IT':'');
   toast('STEP '+(i+1)+'/'+len+' · '+noteName(n)+(a?' · ACCENT':'')+(slide?' · SLIDE FROM THE STEP BEFORE':''),1100);
   commit(false);updateGridUI?.();midiUiSync();
 }
 function midiStepRest(){
-  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=MSTEP.idx%len;
-  p[lane][i]={...C.createEmptyStep()};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;MSTEP.last=null;MSTEP.idx=(i+1)%len;
+  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len;
+  p[lane][i]={...C.createEmptyStep()};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;MSTEP.last=null;midiStepGo((i+1)%len,null);
   toast('STEP '+(i+1)+'/'+len+' · REST',900);commit(false);updateGridUI?.();midiUiSync();
 }
 /* MIDI clock: tempo, start/stop, and the grid locked to the sender's beat */

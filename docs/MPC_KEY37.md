@@ -30,3 +30,15 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
 - Clock 140 BPM and 150 BPM with 0-8 ms arrival jitter: BPM exact, lock from beat 1, |err| ≤ 4 ms over 24 beats.
 - FB with SPP 16 starts at tick 16; FC stops; SYNC OFF → FA starts on ACID-X's own tempo.
 - Not verifiable here: real USB-MIDI timing on the phone. If ACID-X sits early/late against the MPC, use NUDGE.
+
+# Build 17 — DIRECTOR and TB STEP mode in N
+
+- DIRECTOR-03: the web strip's logic is now shared (`dirInfo`, `dirSetMode`, `dirCycleLen` in web/acidx.html). N draws it on
+  LOOPS (DIRECTOR OFF / HINT / AUTO, BARS, a line with "INTRO 5/8 → BUILD in 4") and on TB under the moment buttons.
+  HINT flashes the moment to tap next (sub "NEXT" on LOOPS). N has no animation-frame playhead, so the heard 16th is the
+  scheduler's tick minus what is queued ahead. Song arranger stays out of N (his call).
+- TB-STEP-01: STEP mode on the TB screen (first mode chip; N opens TB in the last of STEP / PITCH / TIME used, STEP at first).
+  Tap a step, tap a key: that step gets the note and the cursor moves on. ACCENT / SLIDE / UP / DOWN change the note just
+  written, TIE holds the previous note one more step, REST empties a step, BACK, CLEAR (tap twice). Writes go straight into the
+  line and rebuild the PITCH / TIME view, so the three modes always agree (round trip checked). MPC keys in step programming
+  share the same cursor when the TB screen shows the same line.

@@ -39,6 +39,7 @@
     UI.mixLevelMode = ls('acidx.mfuxLevelMode', 'steady') === 'classic' ? 'classic' : 'steady';
     if (!CON_PAGES.some(row => row[0] === CON.page)) CON.page = 'level';
     if (!['drums', 'bass', 'tb2', 'slice'].includes(KEYS.voice)) KEYS.voice = 'bass';
+    const tm = ls('acidx.ntbMode', 'step'); TB.mode = ['step', 'pitch', 'time'].includes(tm) ? tm : 'step'; TB.scur = 0; TB.slast = null;
   }
 
   // ---------------- tab bar ----------------
@@ -230,13 +231,27 @@
     return { cols: 12, rows: [36, 0, 18], flex: 220, items };
   }
 
+  // ---------------- DIRECTOR (TRACE DIRECTOR-03): OFF / HINT / AUTO over your moments ----------------
+  // N has no animation-frame playhead (uiTick), so the heard 16th comes from the scheduler minus what is queued ahead
+  function dirNow() { const r = APP.runtime, s = r.sched, c = engine.ctx; let t = r.uiTick ?? s.tick ?? 0;
+    if (r.uiTick == null && r.isPlaying && c) t -= Math.max(0, Math.round((s.nextNoteTime - c.currentTime) / secondsPer16th()));
+    const d = dirInfo(t); if (d.txt === 'Save some moments first') d.txt += ' (hold a moment button)'; return d; }
+  function dirRow(items, row, x, w, dn, compact) {
+    const lab = compact ? 0 : 3, cw = compact ? (w * .36) / 3 : 2.5;
+    if (!compact) items.push(T([x, row, lab, 1], 'DIRECTOR', { size: 10, hue: DIR.mode === 'off' ? DIM : ACID }));
+    [['off', 'OFF'], ['hint', 'HINT'], ['auto', 'AUTO']].forEach(([m, l], i) =>
+      items.push(B([x + lab + i * cw, row, cw, 1], compact && m === 'off' ? 'DIR OFF' : l, 'dirSetMode(' + q(m) + ')', { on: DIR.mode === m, style: 'chip', hue: ACID })));
+    const lw = compact ? w * .17 : 4;
+    items.push(B([x + w - lw, row, lw, 1], DIR.len + ' BARS', 'dirCycleLen()', { style: 'chip', sub: compact ? '' : 'INTRO/DROP' }));
+    if (compact) items.push(T([x + lab + 3 * cw + .15, row, w - lab - 3 * cw - lw - .3, 1], DIR.mode === 'off' ? '' : dn.txt, { size: 9, hue: ACID, wrap: true }));
+  }
   // ---------------- LOOPS: moments + kick bank ----------------
   function loops() {
-    const S = APP.state, r = APP.runtime, ms = S.moments || [], items = [];
+    const S = APP.state, r = APP.runtime, ms = S.moments || [], items = [], dn = dirNow();
     items.push(T([0, 0, 15, 1], 'MOMENTS · tap = switch on the next ' + (MOM.q === 64 ? '4 bars' : 'bar') + ' · hold = save', { size: 9.5 }));
     MOMENT_NAMES.forEach((n, i) => {
       const m = ms[i], pend = r.pendingMoment && r.pendingMoment.i === i;
-      items.push(B([i * 3, 1, 3, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', sub: pend ? 'QUEUED' : m ? (m.pattern != null ? 'P' + (m.pattern + 1) : 'SET') : 'empty', on: !!m && !pend && momentMatches(m), blink: pend, dim: !m, hue: ACID }));
+      items.push(B([i * 3, 1, 3, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', sub: pend ? 'QUEUED' : dn.hint === i ? 'NEXT' : m ? (m.pattern != null ? 'P' + (m.pattern + 1) : 'SET') : 'empty', on: !!m && !pend && momentMatches(m), blink: pend || dn.hint === i, dim: !m, hue: ACID }));
     });
     const mm = UI.momMenu;
     if (mm != null && ms[mm]) {
@@ -253,14 +268,25 @@
       items.push(B([8.5, 2, 3, 1], 'RISE', 'NATIVE.momTog("rise")', { on: !!MOM.rise, style: 'chip' }));
       items.push(B([11.5, 2, 3.5, 1], 'GAP', 'NATIVE.momTog("gap")', { on: !!MOM.gap, style: 'chip' }));
     }
+    dirRow(items, 3, 0, 15, dn, false);
+    items.push(T([0, 4, 15, 1], DIR.mode === 'off' ? 'HINT flashes the moment to go to next. AUTO moves through your moments on the phrase lines and drops fills. BARS sets how long INTRO and DROP last.' : dn.txt,
+      { size: DIR.mode === 'off' ? 9 : 12, hue: DIR.mode === 'off' ? DIM : ACID, wrap: true }));
     const kb = S.kickBank, act = kb.active, pk = r.pendingKick;
-    items.push(T([0, 3, 11, 1], 'KICK BANK · while playing it changes on the next beat', { size: 9.5 }));
-    items.push(B([11, 3, 4, 1], 'PREVIEW', 'NATIVE.kickPreview()', { style: 'chip' }));
-    items.push(B([0, 4, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
+    items.push(T([0, 5, 11, 1], 'KICK BANK · while playing it changes on the next beat', { size: 9.5 }));
+    items.push(B([11, 5, 4, 1], 'PREVIEW', 'NATIVE.kickPreview()', { style: 'chip' }));
+    items.push(B([0, 6, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
     ['build', 'drop'].forEach((role, ri) => kb.patches.filter(k => k.role === role).forEach((k, i) =>
-      items.push(B([3 + i * 3, 4 + ri, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name, on: act === k.id, blink: pk === k.id, hue: '#ff7a45' }))));
-    return { cols: 15, rows: [22, 60, 34, 24, 46, 46], items };
+      items.push(B([3 + i * 3, 6 + ri, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name, on: act === k.id, blink: pk === k.id, hue: '#ff7a45' }))));
+    return { cols: 15, rows: [22, 60, 34, 38, 30, 24, 46, 46], items, live: DIR.mode !== 'off' && r.isPlaying };
   }
+
+  // ---------------- TB STEP mode (TRACE TB-STEP-01): one step at a time, like a drum machine or the MPC ----------------
+  // Writes straight into the line (bass / acid2), then rebuilds the PITCH / TIME view of it, so all three modes agree.
+  function stepLen() { return APP.state.params.engine.poly[tbL()] || patStepCount(tbPattern()); }
+  function stepLast() { const i = TB.slast, s = i == null ? null : tbPattern()[tbL()][i]; return s && s.on && !s.t ? s : null; }
+  function stepGroupEnd(s) { const lane = tbPattern()[tbL()]; let k = lane.indexOf(s); while (k + 1 < C.NS && lane[k + 1] && lane[k + 1].on && lane[k + 1].t) k++; return lane[k]; }
+  function stepTouch() { const p = tbPattern(); p[tbK()] = tbFromLane(p); p[tbS()] = tbHash(p[tbL()].map(s => C.migrateStep(s))); commit(false); if (typeof updateGridUI === 'function') updateGridUI(); }
+  function stepNote(s, n) { const lane = tbPattern()[tbL()]; let k = lane.indexOf(s); s.n = n; while (k + 1 < C.NS && lane[k + 1] && lane[k + 1].on && lane[k + 1].t) lane[++k].n = n; }
 
   // ---------------- TB: TB-03 style programming ----------------
   function tb() {
@@ -268,8 +294,8 @@
     items.push(B([0, 0, 2.5, 1], 'TB 1', 'tbSetTarget(1)', { on: TB.target === 1, hue: hue('bass') }));
     items.push(B([2.5, 0, 2.5, 1], 'TB 2', 'tbSetTarget(2)', { on: TB.target === 2, hue: hue('acid2') }));
     const tr = APP.runtime.tbTr || 0, pend = APP.runtime.tbTrPending;
-    [['pitch', 'PITCH'], ['time', 'TIME'], ['trans', tr || pend != null ? 'TRANS ' + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + (pend != null ? '…' : '') : 'TRANS']]
-      .forEach(([id, l], i) => items.push(B([5.2 + i * 3, 0, 3, 1], l, 'NATIVE.tbMode(' + q(id) + ')', { on: mode === id, hue: ACID })));
+    [['step', 'STEP'], ['pitch', 'PITCH'], ['time', 'TIME'], ['trans', tr || pend != null ? 'TRANS ' + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + (pend != null ? '…' : '') : 'TRANS']]
+      .forEach(([id, l], i) => items.push(B([5.2 + i * 2.3, 0, 2.3, 1], l, 'NATIVE.tbMode(' + q(id) + ')', { on: mode === id, hue: ACID })));
     items.push(B([14.4, 0, 1.6, 1], syn.wave === 'square' ? 'SQR' : 'SAW', 'NATIVE.tbWave()', { style: 'chip' }));
     const h = hue(L), K = [['cutoff', 'CUTOFF', 35], ['res', 'RESO', 82], ['env', 'ENV MOD', 64], ['decay', 'DECAY', 44], ['accent', 'ACCENT', 72], ['drive', 'DRIVE', 28]];
     K.forEach(([k, l, d], i) => items.push({ t: 'knob', r: [i * 16 / 6, 1, 16 / 6, 1], id: 'tb.' + L + '.' + k, label: l, hue: h, min: 0, max: 100, def: d, value: syn[k], text: String(Math.round(syn[k])), set: 'NATIVE.tbKnob(' + q(k) + ',{v})', done: 'commit(false)' }));
@@ -282,12 +308,17 @@
     items.push(B([13.4, 2, 2.6, 1], 'UNDO', 'NATIVE.tbUndo()', { style: 'chip' }));
     // the pattern as it plays: 32 steps
     const lastStep = APP.state.params.engine.poly[L] || patStepCount(p);
-    items.push({ t: 'cells', r: [0, 3, 16, 2], wrap: 16, ph: L, tap: 'NATIVE.tbTimeCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const s = lane[i], t = tbv.time[i]; return { text: t === 'note' && s && s.on ? noteName(s.n) : t === 'tie' && s && s.on ? '—' : '·', on: !!(s && s.on), acc: !!(s && s.on && s.a), sld: !!(s && s.on && s.s), cur: mode === 'time' && TB.tcur === i, off: i >= lastStep }; }) });
+    items.push({ t: 'cells', r: [0, 3, 16, 2], wrap: 16, ph: L, tap: mode === 'step' ? 'NATIVE.stepCur({i})' : 'NATIVE.tbTimeCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const s = lane[i], t = tbv.time[i]; return { text: t === 'note' && s && s.on ? noteName(s.n) : t === 'tie' && s && s.on ? '—' : '·', on: !!(s && s.on), acc: !!(s && s.on && s.a), sld: !!(s && s.on && s.s), cur: mode === 'time' ? TB.tcur === i : mode === 'step' && (TB.scur || 0) % lastStep === i, off: i >= lastStep }; }) });
     if (mode === 'pitch') {
       items.push({ t: 'cells', r: [0, 5, 16, 1], wrap: 16, tap: 'NATIVE.tbPitchCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const e = tbv.pitch[i]; return { text: e ? noteName(e.n) : '', on: !!e, acc: !!(e && e.a), sld: !!(e && e.s), cur: TB.pcur === i, dim: !e, off: i > Math.max(tbv.pitch.length, TB.pcur) }; }) });
       const ln = tbLastNote();
       [['DOWN', 'tbMod("down")', TB.oct < 0], ['UP', 'tbMod("up")', TB.oct > 0], ['ACCENT', 'tbMod("a")', !!(ln && ln.a)], ['SLIDE', 'tbMod("s")', !!(ln && ln.s)], ['BACK', 'tbBack()', false], ['CLEAR', 'tbClear()', false]]
         .forEach(([l, js, on], i) => items.push(B([i * 16 / 6, 6, 16 / 6, 1], l, js, { on, style: 'chip', hue: l === 'CLEAR' ? RED : l === 'SLIDE' ? '#b98cff' : ACID })));
+    } else if (mode === 'step') {
+      const ls_ = stepLast();
+      [['DOWN', 'NATIVE.stepMod("down")', TB.oct < 0], ['UP', 'NATIVE.stepMod("up")', TB.oct > 0], ['ACCENT', 'NATIVE.stepMod("a")', !!(ls_ && ls_.a)], ['SLIDE', 'NATIVE.stepMod("s")', !!(ls_ && stepGroupEnd(ls_).s)],
+        ['TIE', 'NATIVE.stepTie()', false], ['REST', 'NATIVE.stepRest()', false], ['BACK', 'NATIVE.stepBack()', false], ['CLEAR', 'NATIVE.stepClear()', false]]
+        .forEach(([l, js, on], i) => items.push(B([i * 2, 6, 2, 1], l, js, { on, style: 'chip', hue: l === 'CLEAR' ? RED : l === 'SLIDE' ? '#b98cff' : l === 'REST' || l === 'TIE' ? TXT : ACID })));
     } else if (mode === 'trans') {
       items.push(B([0, 6, 3, 1], 'DOWN', 'tbMod("down")', { on: TB.oct < 0, style: 'chip' }));
       items.push(B([3, 6, 3, 1], 'UP', 'tbMod("up")', { on: TB.oct > 0, style: 'chip' }));
@@ -305,20 +336,23 @@
       let wi = 0;
       const whites = [], blacks = [];
       for (const [name, semi, black] of TB_KEYS) {
-        if (black) blacks.push(B([wi * 2 - .66, 7, 1.32, .6], name, 'tbKey(' + semi + ')', { style: 'key-b' }));
-        else { whites.push(B([wi * 2, 7, 2, 1], name, 'tbKey(' + semi + ')', { style: 'key-w' })); wi++; }
+        const kjs = (mode === 'step' ? 'NATIVE.stepKey(' : 'tbKey(') + semi + ')';
+        if (black) blacks.push(B([wi * 2 - .66, 7, 1.32, .6], name, kjs, { style: 'key-b' }));
+        else { whites.push(B([wi * 2, 7, 2, 1], name, kjs, { style: 'key-w' })); wi++; }
       }
       items.push(...whites, ...blacks);
     }
     const notes = tbv.time.filter(t => t === 'note').length;
-    const hint = mode === 'trans' ? 'TRANS: tap a key to play the whole line in that key (C = as written). While running it changes on the next bar.'
+    const hint = mode === 'step' ? 'STEP ' + ((TB.scur || 0) % lastStep + 1) + ': tap a key to write that note here and move on. Tap a step to jump to it. ACCENT, SLIDE, UP, DOWN change the note you just wrote; TIE holds it one more step; REST leaves a step empty.'
+      : mode === 'trans' ? 'TRANS: tap a key to play the whole line in that key (C = as written). While running it changes on the next bar.'
       : mode === 'pitch' ? (TB.pcur >= tbv.pitch.length ? 'Next: note ' + (tbv.pitch.length + 1) + '. ' : 'Replacing note ' + (TB.pcur + 1) + ' of ' + tbv.pitch.length + '. ') + 'Play notes in order; ACCENT, SLIDE, UP and DOWN change the note you just played. Then TIME.'
         : 'Step ' + (TB.tcur + 1) + '. ' + notes + ' NOTE step' + (notes === 1 ? '' : 's') + ' use ' + tbv.pitch.length + ' note' + (tbv.pitch.length === 1 ? '' : 's') + (tbv.pitch.length && notes > tbv.pitch.length ? ' (they repeat)' : '') + '. Tap a step to jump to it.';
-    const ms = APP.state.moments || [], r = APP.runtime;
+    const ms = APP.state.moments || [], r = APP.runtime, dn = dirNow();
     MOMENT_NAMES.forEach((n, i) => { const m = ms[i], pend = r.pendingMoment && r.pendingMoment.i === i;
-      items.push(B([i * 3.2, 8, 3.2, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', on: !!m && !pend && momentMatches(m), blink: pend, dim: !m, style: 'chip' })); });
-    items.push(T([0, 9, 16, 1], hint, { size: 9, hue: DIM, wrap: true }));
-    return { cols: 16, rows: [36, 70, 70, 28, 28, mode === 'pitch' ? 52 : 0.001, 38, 0, 36, 34], full: true, items };
+      items.push(B([i * 3.2, 8, 3.2, 1], n, 'NATIVE.momGo(' + i + ')', { hold: 'NATIVE.momHold(' + i + ')', on: !!m && !pend && momentMatches(m), blink: pend || dn.hint === i, dim: !m, style: 'chip' })); });
+    dirRow(items, 9, 0, 16, dn, true);
+    items.push(T([0, 10, 16, 1], hint, { size: 9, hue: DIM, wrap: true }));
+    return { cols: 16, rows: [36, 70, 70, 28, 28, mode === 'pitch' ? 52 : 0.001, 38, 0, 36, 32, 34], full: true, items, live: DIR.mode !== 'off' && r.isPlaying };
   }
 
   const PANELS = { tabs, mix, mixoverview: mixOverview, pads, fx, xy, loops, tb };
@@ -403,7 +437,37 @@
     },
     kickPreview() { run(auditionKick)(); },
     // TB
-    tbMode(m) { TB.mode = m; },
+    tbMode(m) { TB.mode = m; if (m !== 'trans') lset('acidx.ntbMode', m); },
+    stepCur(i) { TB.scur = i; TB.mode = 'step'; },
+    stepKey(semi) {
+      hap(); const p = tbEnsure(), lane = p[tbL()], len = stepLen(), i = (TB.scur || 0) % len, n = clamp(-12 + semi + TB.oct * 12, -36, 36);
+      lane[i] = { ...C.createEmptyStep(), on: true, n, a: false, gate: 60 }; stepNote(lane[i], n);
+      TB.slast = i; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; tbAudition(n, false); stepTouch();
+    },
+    stepMod(kind) {
+      hap(); const s = stepLast();
+      if (kind === 'up' || kind === 'down') { TB.oct = clamp(TB.oct + (kind === 'up' ? 1 : -1), -1, 1); if (s) { stepNote(s, clamp(s.n + (kind === 'up' ? 12 : -12), -36, 36)); tbAudition(s.n, s.a); stepTouch(); } return; }
+      if (!s) return toast('PLAY A NOTE FIRST');
+      if (kind === 'a') { s.a = !s.a; if (s.a) tbAudition(s.n, true); } else { const e = stepGroupEnd(s); e.s = !e.s; }
+      stepTouch();
+    },
+    stepTie() {
+      hap(); const lane = tbEnsure()[tbL()], len = stepLen(), i = (TB.scur || 0) % len, prev = i > 0 ? lane[i - 1] : null;
+      if (!prev || !prev.on) return toast('TIE HOLDS THE NOTE BEFORE IT: WRITE A NOTE FIRST');
+      const slid = !!prev.s; prev.s = false; lane[i] = { ...C.createEmptyStep(), on: true, n: prev.n, t: true, s: slid, gate: 60 };
+      TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
+    },
+    stepRest() {
+      hap(); const lane = tbEnsure()[tbL()], len = stepLen(), i = (TB.scur || 0) % len;
+      lane[i] = { ...C.createEmptyStep() }; for (let k = i + 1; k < C.NS && lane[k] && lane[k].on && lane[k].t; k++) lane[k] = { ...C.createEmptyStep() };
+      if (TB.slast === i) TB.slast = null; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
+    },
+    stepBack() { hap(); const len = stepLen(); TB.scur = ((TB.scur || 0) % len + len - 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; },
+    stepClear() {
+      hap(14); const now = performance.now(); if (now - (TB.clearArm || 0) > 2200) { TB.clearArm = now; toast('TAP CLEAR AGAIN TO EMPTY EVERY STEP'); return; }
+      TB.clearArm = 0; const lane = tbEnsure()[tbL()]; for (let k = 0; k < C.NS; k++) lane[k] = { ...C.createEmptyStep() };
+      TB.scur = 0; TB.slast = null; if (typeof MSTEP !== 'undefined') MSTEP.idx = 0; stepTouch();
+    },
     tbWave() { const s = tbSyn(); s.wave = s.wave === 'square' ? 'sawtooth' : 'square'; engine.updateParams && engine.updateParams(); commit(false); },
     tbKnob(k, v) {
       const L = tbL(), n = Math.round(v);

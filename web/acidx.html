@@ -6508,26 +6508,39 @@ function directorBar(tick,time){
       gridChoose(key,landingNext?2:1);run(()=>fireBeatGrid({duration:'one',recapture:true,time}))();}
   }
 }
-function dirTick(ev){
-  const r=APP.runtime;document.querySelectorAll('.pd-moment.dir-hint').forEach(b=>{if(DIR.mode==='off'||Number(b.dataset.moment)!==DIR.next)b.classList.remove('dir-hint');});
-  const els=document.querySelectorAll('.dir-info');if(!els.length)return;let txt;
+/* TRACE DIRECTOR-03: the strip's state as data (dirInfo), mode and length as functions, so N's panels draw the same director. */
+function dirInfo(tick){
+  const r=APP.runtime;tick=tick??r.uiTick??0;let txt,hint=null;
   if(DIR.mode==='off')txt='Off: tap HINT or AUTO';
   else if(!(APP.state.moments||[]).some(Boolean))txt='Save some moments first';
   else if(!r.isPlaying)txt='Starts with PLAY';
   else if(r.mode!=='jam')txt='Jam mode only';
-  else{const cur=DIR.cur!=null&&DIR.cur>=0?MOMENT_NAMES[DIR.cur]:'—',bar=Math.max(1,Math.floor(((ev?.tick??r.uiTick??0)-DIR.since)/16)+1),dur=DIR.cur!=null&&DIR.cur>=0?dirBars(DIR.cur):Math.min(8,DIR.len);
-    const left=DIR.change!=null?Math.ceil((DIR.change-(ev?.tick??r.uiTick??0))/16):null;
+  else{const cur=DIR.cur!=null&&DIR.cur>=0?MOMENT_NAMES[DIR.cur]:'—',bar=Math.max(1,Math.floor((tick-DIR.since)/16)+1),dur=DIR.cur!=null&&DIR.cur>=0?dirBars(DIR.cur):Math.min(8,DIR.len);
+    const left=DIR.change!=null?Math.ceil((DIR.change-tick)/16):null;
     txt=cur+' '+Math.min(bar,dur)+'/'+dur+(DIR.next!=null?' → '+MOMENT_NAMES[DIR.next]+(left!=null&&left<=4?' in '+left:''):'');
-    if(DIR.mode==='hint'&&DIR.next!=null&&left!=null&&left<=2&&!r.pendingMoment)document.querySelectorAll('.pd-moment[data-moment="'+DIR.next+'"]').forEach(b=>b.classList.add('dir-hint'));}
+    if(DIR.mode==='hint'&&DIR.next!=null&&left!=null&&left<=2&&!r.pendingMoment)hint=DIR.next;}
+  return {txt,hint};
+}
+function dirSetMode(m){
+  DIR.mode=m;try{localStorage.setItem('acidx.director',m);}catch{}
+  if(m==='off'&&APP.runtime.pendingMoment?.dir){APP.runtime.pendingMoment=null;momentFxCancel();}
+  DIR.cur=null;dirSync();syncDock();
+  toast(m==='auto'?'DIRECTOR AUTO: MOVES THROUGH YOUR MOMENTS ON THE PHRASE LINES':m==='hint'?'DIRECTOR HINT: FLASHES THE NEXT MOMENT':'DIRECTOR OFF');
+}
+function dirCycleLen(){DIR.len=DIR.len===8?16:DIR.len===16?32:8;try{localStorage.setItem('acidx.dirLen',String(DIR.len));}catch{}dirSync();toast('INTRO/DROP '+DIR.len+' BARS · BUILD/BREAK '+Math.max(4,DIR.len/2));}
+function dirTick(ev){
+  document.querySelectorAll('.pd-moment.dir-hint').forEach(b=>{if(DIR.mode==='off'||Number(b.dataset.moment)!==DIR.next)b.classList.remove('dir-hint');});
+  const els=document.querySelectorAll('.dir-info');if(!els.length)return;const {txt,hint}=dirInfo(ev?.tick);
+  if(hint!=null)document.querySelectorAll('.pd-moment[data-moment="'+hint+'"]').forEach(b=>b.classList.add('dir-hint'));
   els.forEach(e=>{if(e.textContent!==txt)e.textContent=txt;});
 }
 function buildDirStrip(){
   const s=document.createElement('div');s.className='dir-strip';
   const lab=textNode('span','DIRECTOR','dir-lab');
   const seg=document.createElement('div');seg.className='dir-seg';
-  for(const [m,l] of [['off','OFF'],['hint','HINT'],['auto','AUTO']]){const b=button(l,()=>{DIR.mode=m;try{localStorage.setItem('acidx.director',m);}catch{}if(m==='off'&&APP.runtime.pendingMoment?.dir){APP.runtime.pendingMoment=null;momentFxCancel();}DIR.cur=null;dirSync();syncDock();toast(m==='auto'?'DIRECTOR AUTO: MOVES THROUGH YOUR MOMENTS ON THE PHRASE LINES':m==='hint'?'DIRECTOR HINT: FLASHES THE NEXT MOMENT':'DIRECTOR OFF');},'mini');b.dataset.dir=m;seg.append(b);}
+  for(const [m,l] of [['off','OFF'],['hint','HINT'],['auto','AUTO']]){const b=button(l,()=>dirSetMode(m),'mini');b.dataset.dir=m;seg.append(b);}
   const info=textNode('span','','dir-info');
-  const len=button('',()=>{DIR.len=DIR.len===8?16:DIR.len===16?32:8;try{localStorage.setItem('acidx.dirLen',String(DIR.len));}catch{}dirSync();toast('INTRO/DROP '+DIR.len+' BARS · BUILD/BREAK '+Math.max(4,DIR.len/2));},'mini dir-len');len.title='How long INTRO and DROP last (BUILD and BREAK get half)';
+  const len=button('',dirCycleLen,'mini dir-len');len.title='How long INTRO and DROP last (BUILD and BREAK get half)';
   s.append(lab,seg,info,len);dirSync(s);return s;
 }
 function dirSync(root){
@@ -7435,7 +7448,7 @@ function mpcAct(a,vel){
     case 'play':if(r.isPlaying)stopTransport();else run(()=>startTransport('jam'))();return;
     case 'rec':KEYS.rec=!KEYS.rec;KEYS.lastIdx=null;MSTEP.idx=0;MSTEP.held.clear();if(KEYS.rec){playTakeStart();toast(r.isPlaying?'REC: PLAY KEYS AND PADS INTO THE LOOP':'STEP PROGRAMMING: EACH KEY WRITES THE NEXT STEP OF THE '+(KEYS.voice==='tb2'?'TB 2':'303')+' FROM STEP 1',3200);}else toast('REC OFF',1000);playSync();return;
     case 'rest':if(midiStepWriteOn())midiStepRest();else toast('REST: FOR STEP PROGRAMMING (STOPPED + REC)',1800);return;
-    case 'back':if(midiStepWriteOn()){const len=midiStepLen();MSTEP.idx=(MSTEP.idx-1+len)%len;toast('STEP '+(MSTEP.idx+1)+'/'+len,1000);}return;
+    case 'back':if(midiStepWriteOn()){const len=midiStepLen();midiStepGo((midiStepCur()-1+len)%len);toast('STEP '+(MSTEP.idx+1)+'/'+len,1000);}return;
     case 'k303':case 'ktb2':KEYS.voice=a.fn==='k303'?'bass':'tb2';keysSave();playSync();MSTEP.idx=0;toast('KEYS PLAY THE '+(a.fn==='k303'?'303':'TB 2'),1400);return;
     case 'auto':moveAutoToggle();return;
   }
@@ -7445,19 +7458,22 @@ const MSTEP={idx:0,held:new Map(),last:null};
 function midiStepWriteOn(){return KEYS.rec&&!APP.runtime.isPlaying&&(KEYS.voice==='bass'||KEYS.voice==='tb2');}
 function midiStepLen(){const p=APP.state.patterns[APP.state.currentPattern];return Math.max(1,(typeof patStepCount==='function'?patStepCount(p):p.stepCount)||16);}
 function midiStepLane(){return KEYS.voice==='tb2'?'acid2':'bass';}
+// one step cursor with N's TB STEP mode when it shows the same line (TRACE TB-STEP-01)
+function midiStepCur(){return TB.open&&TB.mode==='step'&&tbL()===midiStepLane()?(TB.scur||0):MSTEP.idx;}
+function midiStepGo(i,wrote){MSTEP.idx=i;if(tbL()===midiStepLane()){TB.scur=i;if(wrote!==undefined)TB.slast=wrote;}}
 function midiStepNote(note,vel){
-  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=MSTEP.idx%len,n=clamp(note-36,-36,36),a=vel>=100;
+  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len,n=clamp(note-36,-36,36),a=vel>=100;
   const slide=MSTEP.held.size>0&&MSTEP.last!==null&&p[lane][MSTEP.last]?.on;if(slide)p[lane][MSTEP.last].s=true;   // legato = slide into this step
   p[lane][i]={...C.createEmptyStep(),on:true,n,a,gate:60};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;
-  MSTEP.held.set(note,i);MSTEP.last=i;MSTEP.idx=(i+1)%len;
+  MSTEP.held.set(note,i);MSTEP.last=i;midiStepGo((i+1)%len,i);
   keyDown(0,{pointerId:'midi'+note,clientX:0,clientY:0,midiNote:note-36,midiVel:vel},document.querySelector('.play-pad')||document.body);
   MX.mon='STEP '+(i+1)+' ← '+noteName(n)+(a?' ACCENT':'')+(slide?' · SLIDE INTO IT':'');
   toast('STEP '+(i+1)+'/'+len+' · '+noteName(n)+(a?' · ACCENT':'')+(slide?' · SLIDE FROM THE STEP BEFORE':''),1100);
   commit(false);updateGridUI?.();midiUiSync();
 }
 function midiStepRest(){
-  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=MSTEP.idx%len;
-  p[lane][i]={...C.createEmptyStep()};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;MSTEP.last=null;MSTEP.idx=(i+1)%len;
+  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len;
+  p[lane][i]={...C.createEmptyStep()};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;MSTEP.last=null;midiStepGo((i+1)%len,null);
   toast('STEP '+(i+1)+'/'+len+' · REST',900);commit(false);updateGridUI?.();midiUiSync();
 }
 /* MIDI clock: tempo, start/stop, and the grid locked to the sender's beat */
