@@ -4,7 +4,7 @@ on:
     branches: [mfux-phase1]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   verified-native-release:
     runs-on: ubuntu-26.04
@@ -38,3 +38,14 @@ jobs:
             dist/ACID-X-N-MF-uX-16.apk.sha256
             dist/ACID-X-N-MF-uX-16.apk.verification.txt
           if-no-files-found: error
+      # The APK is also attached to a GitHub release (not marked latest) so it downloads like the main builds.
+      - name: Publish release mfux-16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=16
+          files=(dist/ACID-X-N-MF-uX-$v.apk dist/ACID-X-N-MF-uX-$v.apk.sha256 dist/ACID-X-N-MF-uX-$v.apk.verification.txt)
+          if gh release view "mfux-$v" >/dev/null 2>&1; then gh release upload "mfux-$v" "${files[@]}" --clobber
+          else gh release create "mfux-$v" "${files[@]}" --target "$GITHUB_SHA" --title "ACID-X N MF-uX build $v" --notes "MF-uX build $v (version code $v). Verification report attached." --latest=false; fi
