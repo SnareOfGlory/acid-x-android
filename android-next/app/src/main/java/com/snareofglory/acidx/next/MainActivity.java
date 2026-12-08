@@ -42,6 +42,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private MenuButtons menuButtons;
     private View menu;
     private TextView toast;
+    private SplashView splash;
     private boolean dirty = true, menuDirty;
     private volatile boolean started;
     private ReactiveView reactive;
@@ -129,6 +130,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
         tl.bottomMargin = (int) Ui.dp(210);
         root.addView(toast, tl);
+        // TRACE SPLASH-01: the opening screen on a fresh start (not when Android rebuilds the activity)
+        if (state == null) { splash = new SplashView(this, buildLabel()); root.addView(splash, new FrameLayout.LayoutParams(-1, -1)); }
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int l, t, r, b;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -171,6 +174,15 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String throwJs(boolean on) { return null; }
     };
 
+    /** "BUILD 18 · v1.0.18" from the installed package (the CI build number is the version code) */
+    private String buildLabel() {
+        try {
+            android.content.pm.PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+            return "BUILD " + code + "  ·  v" + p.versionName;
+        } catch (Exception e) { return "BUILD ?"; }
+    }
+
     private View buildMenu() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -182,8 +194,21 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         head.setTextSize(15);
         head.setLetterSpacing(.14f);
         head.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        head.setPadding((int) Ui.dp(14), (int) Ui.dp(14), (int) Ui.dp(14), (int) Ui.dp(6));
-        box.addView(head);
+        head.setPadding((int) Ui.dp(14), (int) Ui.dp(14), (int) Ui.dp(8), (int) Ui.dp(6));
+        // TRACE BUILD-LABEL-01: which build this is, read from the installed package, top right of the menu
+        TextView ver = new TextView(this);
+        ver.setText(buildLabel());
+        ver.setTextColor(Ui.TEXT2);
+        ver.setTextSize(11);
+        ver.setLetterSpacing(.08f);
+        ver.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        ver.setGravity(Gravity.END);
+        ver.setPadding((int) Ui.dp(8), (int) Ui.dp(16), (int) Ui.dp(14), (int) Ui.dp(6));
+        LinearLayout headRow = new LinearLayout(this);
+        headRow.setOrientation(LinearLayout.HORIZONTAL);
+        headRow.addView(head, new LinearLayout.LayoutParams(-2, -2));
+        headRow.addView(ver, new LinearLayout.LayoutParams(0, -2, 1f));
+        box.addView(headRow);
         fxKnobs = new KnobsView(this, this, fxBinding);
         fxKnobs.cols = 4;
         box.addView(fxKnobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(230)));
@@ -238,7 +263,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     @Override public void openMenu() { reactive.suspend(); menu.setVisibility(View.VISIBLE); menuDirty = true; }
     private void closeMenu() { menu.setVisibility(View.GONE); }
     @Override public void onBackPressed() {
-        if (sheetName != null) closeSheet();
+        if (splash != null && splash.showing()) splash.skip();
+        else if (sheetName != null) closeSheet();
         else if (menu.getVisibility() == View.VISIBLE) closeMenu();
         else if (!tab.equals("jam")) setTab("jam");
         else super.onBackPressed();
@@ -452,7 +478,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
             JSONObject idx = ph == null ? null : ph.optJSONObject("indices");
             if (!same(idx, jam.playhead)) { jam.playhead = idx; jam.invalidate(); panel.playhead = idx; if (tab.equals("tb")) panel.invalidate(); }
             if (!fr.optBoolean(2)) return;
-            if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); }
+            if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); if (splash != null) splash.ready(); }
             long now = System.currentTimeMillis();
             if (tabsDirty) refreshTabs();
             if (panelDirty || (playing || anyLive()) && now - panelAt > 300) refreshPanel(now);

@@ -42,3 +42,11 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   written, TIE holds the previous note one more step, REST empties a step, BACK, CLEAR (tap twice). Writes go straight into the
   line and rebuild the PITCH / TIME view, so the three modes always agree (round trip checked). MPC keys in step programming
   share the same cursor when the TB screen shows the same line.
+
+# Build 18 — splash screen and build number
+
+- SPLASH-01 (`SplashView.java`): ACID-X N never had a splash (the kawaii one is PAN Ultima X's). Now: sixteen steps run round
+  a ring at 140 BPM (accents pink), a resonant 303 line rings inside, "ACID ULTIMA X" drops in with "by Snare ♡" and the build.
+  Shown on a fresh start only, at least 1.9 s, leaves with a 280 ms fade once the core is ready (gives up waiting at 8 s);
+  a tap or Back skips it. Drawn in code; frames checked with an AWT-backed render of the same onDraw.
+- BUILD-LABEL-01: the ⋮ menu header shows "BUILD n · v1.0.n", read from the installed package (CI build number = version code).
