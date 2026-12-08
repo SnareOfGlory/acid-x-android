@@ -1,6 +1,6 @@
 /* ACID-X Android: Web MIDI for the WebView (which has none). navigator.requestMIDIAccess is answered from the app's
  * native MIDI (android.media.midi, USB controllers): inputs only, no SysEx. The page's own MIDI code runs unchanged:
- * keys, CC learn, controller profiles (minilogue xd), program change, pitch bend, start/stop. */
+ * keys, CC learn, controller profiles (minilogue xd, MPC Key 37), program change, pitch bend, start/stop, MIDI clock. */
 (function () {
   'use strict';
   const B = window.AcidNative;
@@ -42,7 +42,19 @@
       try { if (p._h) p._h(ev); } catch (e) { console.error(e); }
       try { const E = new Event('midimessage'); E.data = data; p.dispatchEvent(E); } catch (e) {}
     },
-    devices(json) { try { sync(JSON.parse(json)); } catch (e) { console.error(e); } }
+    devices(json) { try { sync(JSON.parse(json)); } catch (e) { console.error(e); } },
+    /* TRACE MPC-KEY37-01: MIDI clock, already counted by the app's Java side (Midi.java): one call per beat while the
+     * clock's sender plays, with the beat number, the beat length and how long ago the beat's tick arrived (ms) */
+    beat(id, n, periodMs, ageMs) {
+      const p = inputs.get(id);
+      if (!p || p.state !== 'connected' || typeof window.midiClockBeat !== 'function') return;
+      try { window.midiClockBeat(n, periodMs, ageMs, p); } catch (e) { console.error(e); }
+    },
+    tempo(id, periodMs) {
+      const p = inputs.get(id);
+      if (!p || p.state !== 'connected' || typeof window.midiClockTempo !== 'function') return;
+      try { window.midiClockTempo(periodMs, p); } catch (e) { console.error(e); }
+    }
   };
   navigator.requestMIDIAccess = function () {
     if (!access) {

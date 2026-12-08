@@ -193,28 +193,55 @@
   N.midiAuto = () => { MX.auto = !MX.auto; midiSave(); };
   N.midiReset = () => { MX.map = {}; midiSave(); toast('MIDI MAP RESET'); };
   N.midiXd = () => midiUseProfile(MIDI_PROFILES[0]);
+  // TRACE MPC-KEY37-01: the MPC Key 37 map, its clock sync and pads (tools/mpc_key37.js)
+  N.mpcMap = () => midiUseProfile(MIDI_PROFILES.find(x => x.id === 'mpck37'));
+  N.midiSync = () => midiSyncToggle();
+  N.midiNudge = d => midiNudge(d);
+  N.midiPads = () => midiPadNotes();
+  N.mpcPad = i => { run(async () => { await ensureAudio(); mpcAct(MPC_A[i], 100); })(); };
+  const wrapH = (t, per) => Math.max(24, Math.ceil(t.length / per) * 14 + 10);
   function midi() {
     const items = [], rows = [36, 30, 40, 46];
     items.push(T([0, 0, 9, 1], 'MIDI LEARN', { size: 12, hue: MIDIC }));
     items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
     items.push(T([0, 1, 12, 1], MX.names && MX.names.length ? 'Connected: ' + MX.names.join(' · ') : 'Plug a controller in (USB-OTG adapter). It connects by itself.', { size: 10, hue: MX.names && MX.names.length ? ACID : DIM }));
-    items.push(B([0, 2, 4, 1], MX.auto ? 'AUTO ON' : 'AUTO OFF', 'NATIVE.midiAuto()', { on: MX.auto, style: 'chip' }));
-    items.push(B([4, 2, 4, 1], MX.profile === 'mlxd2' ? 'MINILOGUE XD ✓' : 'MINILOGUE XD MAP', 'NATIVE.midiXd()', { on: MX.profile === 'mlxd2', style: 'chip' }));
-    items.push(B([8, 2, 4, 1], 'RESET MAP', 'NATIVE.midiReset()', { style: 'chip', hue: RED }));
+    const mpc = MX.profile === 'mpck37';
+    items.push(B([0, 2, 3, 1], mpc ? 'MPC KEY 37 ✓' : 'MPC KEY 37', 'NATIVE.mpcMap()', { on: mpc, style: 'chip' }));
+    items.push(B([3, 2, 3, 1], MX.profile === 'mlxd2' ? 'MINILOGUE ✓' : 'MINILOGUE XD', 'NATIVE.midiXd()', { on: MX.profile === 'mlxd2', style: 'chip' }));
+    items.push(B([6, 2, 3, 1], MX.auto ? 'AUTO ON' : 'AUTO OFF', 'NATIVE.midiAuto()', { on: MX.auto, style: 'chip' }));
+    items.push(B([9, 2, 3, 1], 'RESET MAP', 'NATIVE.midiReset()', { style: 'chip', hue: RED }));
     items.push(T([0, 3, 12, 1], MX.auto ? 'AUTO: each new knob you move takes the next free job below while this screen is open.' : 'Locked: nothing gets reassigned. LEARN gives a job to the next knob you move.', { size: 9, hue: DIM, wrap: true }));
     let row = 4, grp = '';
+    if (mpc) {
+      items.push(B([0, row, 3, 1], MSYNC.on ? 'SYNC ON' : 'SYNC OFF', 'NATIVE.midiSync()', { on: MSYNC.on, style: 'chip' }));
+      items.push(B([3, row, 2, 1], 'NUDGE −', 'NATIVE.midiNudge(-2)', { style: 'chip' }));
+      items.push(T([5, row, 2, 1], (MSYNC.nudge > 0 ? '+' : '') + MSYNC.nudge + ' ms', { size: 11, hue: MSYNC.nudge ? ACID : DIM }));
+      items.push(B([7, row, 2, 1], 'NUDGE +', 'NATIVE.midiNudge(2)', { style: 'chip' }));
+      items.push(B([9, row, 3, 1], MX.padNotes === 'c-2' ? 'PADS C-2' : 'PADS C1', 'NATIVE.midiPads()', { style: 'chip' }));
+      rows.push(40); row++;
+      items.push(T([0, row, 12, 1], midiSyncState(), { size: 10, hue: MSYNC.on && performance.now() - MSYNC.at < 1500 ? ACID : DIM, wrap: true })); rows.push(30); row++;
+      items.push(T([0, row, 12, 1], 'MPC PADS (bank A) · tap one here to try it', { size: 9.5, hue: MIDIC })); rows.push(24); row++;
+      for (const r of [12, 8, 4, 0]) {
+        for (let c = 0; c < 4; c++) { const a = MPC_A[r + c]; items.push(B([c * 3, row, 3, 1], (r + c + 1) + ' ' + mpcLabel(a), 'NATIVE.mpcPad(' + (r + c) + ')', { style: 'chip', on: a.fn === 'rec' ? KEYS.rec : a.fn === 'play' ? !!APP.runtime.isPlaying : false })); }
+        rows.push(40); row++;
+      }
+      const bb = 'BANK B: 1-8 LOOP P1-P8 · 9 KEYS→303 · 10 KEYS→TB 2 · 11 AUTO MOVES · 12 BACK · 13-16 MUTE KICK / SNARE / HATS / CLAP. Keys: the 303 (or TB 2); stopped + REC = program it step by step (REST / BACK on pads 8 / B12).';
+      items.push(T([0, row, 12, 1], bb, { size: 9, hue: DIM, wrap: true })); rows.push(wrapH(bb, 70)); row++;
+      for (const [i, line] of MPC_SETUP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 9 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(wrapH(line, 70)); row++; }
+    }
+    items.push(T([0, row, 12, 1], 'LAST: ' + (MX.mon || '— play a key or pad, or move a knob'), { size: 10, hue: MX.mon ? ACID : DIM })); rows.push(28); row++;
     for (const t of MIDI_TARGETS) {
       if (t.group !== grp) { grp = t.group; items.push(T([0, row, 12, 1], grp.toUpperCase(), { size: 9.5, hue: MIDIC })); rows.push(24); row++; }
       const cc = midiCcFor(t.id), learning = MX.learn === t.id;
       items.push(T([0, row, 6, 1], t.label, { size: 10.5, hue: '#ffffff' }));
-      items.push(T([6, row, 2, 1], cc === null ? '—' : 'CC ' + cc, { size: 10, hue: cc === null ? DIM : ACID }));
+      items.push(T([6, row, 2, 1], midiCcLabel(cc), { size: 9.5, hue: cc === null ? DIM : ACID }));
       items.push(B([8, row, 2.4, 1], learning ? 'MOVE…' : 'LEARN', 'NATIVE.midiLearn(' + q(t.id) + ')', { style: 'chip', on: learning, blink: learning }));
       items.push(B([10.4, row, 1.6, 1], '✕', 'NATIVE.midiUnmap(' + q(t.id) + ')', { style: 'chip', dim: cc === null }));
       rows.push(36); row++;
     }
-    items.push(T([0, row, 12, 1], 'Pads: channel 10 (kick 36, snare 38/40, clap 39, hat 42/44, open hat 46). Keys play the PADS voice; 100+ velocity = accent. Program change 1–8 = loops. Start / Stop = PLAY / STOP.', { size: 9, hue: DIM, wrap: true }));
+    items.push(T([0, row, 12, 1], mpc ? 'MPC map: pads on channel 10 by position, keys on any other channel; MIDI clock = tempo, PLAY START / STOP.' : 'Pads: channel 10 (kick 36, snare 38/40, clap 39, hat 42/44, open hat 46). Keys play the PADS voice; 100+ velocity = accent; stopped + REC = step programming. Program change 1–8 = loops. Start / Stop = PLAY / STOP.', { size: 9, hue: DIM, wrap: true }));
     rows.push(52);
-    return { cols: 12, rows, items, scroll: true };
+    return { cols: 12, rows, items, scroll: true, live: mpc && MSYNC.on };
   }
   // the page's AUTO assigns knobs only while its MIDI screen is open: here, while the MIDI LEARN sheet is
   N.sheet = name => { UI.sheet = name || null; if (name !== 'midi') MX.learn = null; };

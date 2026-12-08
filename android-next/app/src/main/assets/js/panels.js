@@ -36,6 +36,8 @@
     const m = ls('acidx.nxy', 'kaoss');
     $('xy-mode').value = XY_MODES.some(x => x[0] === m) ? m : 'kaoss';
     UI.xySnap = ls('acidx.nxySnap', '1') !== '0';
+    UI.mixLevelMode = ls('acidx.mfuxLevelMode', 'steady') === 'classic' ? 'classic' : 'steady';
+    if (!CON_PAGES.some(row => row[0] === CON.page)) CON.page = 'level';
     if (!['drums', 'bass', 'tb2', 'slice'].includes(KEYS.voice)) KEYS.voice = 'bass';
   }
 
@@ -45,13 +47,108 @@
     return { cols: L.length, rows: [0], items: L.map(([id, l], i) => B([i, 0, 1, 1], l, '@tab:' + id, { on: UI.tab === id, style: 'tab' })) };
   }
 
+  // ---------------- MF-uX MIX overview + steady master-glue gain ----------------
+  // TRACE MIX-FLOW-01: use the same parameter binding for cells and faders.
+  // The validator's factory decay values differ between 303 and TB2; use
+  // those defaults consistently instead of the old shared value 44.
+  const MIX_ROWS = [...CON_PAGES, ['tone', 'TONE']];
+  const mixNames = { bass: '303', acid2: 'TB2', kick: 'KICK', snare: 'SN', hat: 'HAT', clap: 'CLP' };
+  function mixSpec(t, page) {
+    if (page === 'tone') return {
+      min: -100, max: 100, def: MIX_DEFAULT(t, page),
+      get: () => activeMix()[t].tone ?? MIX_DEFAULT(t, page),
+      set: v => { activeMix()[t].tone = v; engine.applyMixer(); }, fmt: mixFmt(page)
+    };
+    const sp = conSpec(t, page);
+    if (page === 'decay' && (t === 'bass' || t === 'acid2')) sp.def = C.DEFAULT_PARAMS[t === 'bass' ? 'syn' : 'syn2'].decay;
+    return sp;
+  }
+  const mixChanged = (t, k) => { const s = mixSpec(t, k); return Math.abs(s.get() - s.def) > .0001; };
+  const mixCount = k => TRACK_ORDER.reduce((n, t) => n + (mixChanged(t, k) ? 1 : 0), 0);
+  const mixTotal = () => MIX_ROWS.reduce((n, row) => n + mixCount(row[0]), 0);
+  function mixCell(t, page, col, row) {
+    const sp = mixSpec(t, page), v = sp.get();
+    return {
+      t: 'fader', style: 'mixcell', r: [col, row, 2, 1], id: 'mixcell.' + t + '.' + page,
+      label: mixNames[t], hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v,
+      text: sp.fmt(v), page: page === 'decay' && (t === 'bass' || t === 'acid2') ? 'absolute' : page,
+      hideDefault: !!UI.mixChangedOnly, set: 'NATIVE.mixCellSet(' + q(t) + ',' + q(page) + ',{v})',
+      done: 'commit(false)'
+    };
+  }
+  function levelingLabel() { return UI.mixLevelMode === 'classic' ? 'LEVELING: CLASSIC' : 'LEVELING: STEADY'; }
+  function mixOverview() {
+    const items = [], changed = mixTotal(), m = APP.state.params.fx.vol;
+    items.push(T([0, 0, 9, 1], 'MIX OVERVIEW · ' + changed + ' MODIFIED', { hue: ACID, size: 11 }));
+    items.push(B([9, 0, 5, 1], 'CLOSE', '@close', { style: 'chip' }));
+    items.push(B([0, 1, 7, 1], UI.mixChangedOnly ? 'SHOW ALL' : 'MODIFIED ONLY', 'NATIVE.mixFilter()', { style: 'chip', on: !!UI.mixChangedOnly }));
+    items.push(B([7, 1, 7, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
+    TRACK_ORDER.forEach((t, j) => items.push(T([2 + j * 2, 2, 2, 1], mixNames[t], { align: 'c', hue: hue(t), size: 9 })));
+    MIX_ROWS.forEach(([page, label], i) => {
+      const row = i + 3;
+      items.push(T([0, row, 2, 1], label, { hue: mixCount(page) ? ACID : DIM, size: 9 }));
+      TRACK_ORDER.forEach((t, j) => items.push(mixCell(t, page, 2 + j * 2, row)));
+    });
+    const footer = MIX_ROWS.length + 3;
+    items.push(T([0, footer, 4, 1], 'MASTER', { hue: '#ffb347', size: 10 }));
+    items.push({ t: 'fader', style: 'mixcell', r: [4, footer, 3, 1], id: 'mixcell.master', label: 'MASTER',
+      hue: '#ffb347', min: 0, max: 100, def: 70, value: m, text: String(Math.round(m)), page: 'absolute',
+      set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' });
+    items.push(B([7, footer, 7, 1], 'HOLD RESET CHANNELS', '', { hold: 'NATIVE.mixReset()', hue: RED, style: 'chip', dim: !changed }));
+    items.push(T([0, footer + 1, 14, 1], 'DRAG CELLS · DOUBLE-TAP DEFAULT · SCROLL AT LEFT', { size: 8.5, hue: DIM, align: 'c' }));
+    items.push(T([0, footer + 2, 14, 1], 'RESET INCLUDES ACID DECAY; KEEPS MASTER, MUTES & SOLOS', { size: 8.5, hue: DIM, align: 'c', wrap: true }));
+    return { cols: 14, rows: [38, 40, 26, ...MIX_ROWS.map(() => 38), 42, 22, 28], items, live: true };
+  }
+  // TRACE MIX-FLOW-02: exact static make-up curve from engine/procs.cpp CompDSP,
+  // with the existing master-glue threshold/knee/ratio from AcidAudioEngine.applyRave.
+  // Counteract only the threshold-dependent below-knee gain, retaining the
+  // reference GLUE=35 output, original envelope, limiter, and intentional mutes.
+  // SRC https://www.w3.org/TR/webaudio/#dom-audioparam-settargetattime
+  const GLUE_REF = 35;
+  const glueLegacyTrim = gl => Math.pow(10, -1.8 * (1 - Math.exp(-gl / 30)) / 20);
+  function glueMakeup(gl) {
+    const threshold = -1 - gl * .16, knee = 6, slope = 1 / 2.5;
+    const db = x => 20 * Math.log10(x), lin = d => Math.pow(10, d / 20);
+    const lt = lin(threshold), ktDb = threshold + knee, kt = lin(ktDb);
+    const curve = (x, k) => x < lt ? x : lt + (1 - Math.exp(-k * (x - lt))) / k;
+    let lo = .1, hi = 10000, k = 5;
+    for (let i = 0; i < 15; ++i) {
+      const x2 = kt * 1.001;
+      const sl = kt < lt ? 1 : (db(curve(x2, k)) - db(curve(kt, k))) / (db(x2) - db(kt));
+      if (sl < slope) hi = k; else lo = k;
+      k = Math.sqrt(lo * hi);
+    }
+    const y = 1 < kt ? curve(1, k) : lin(db(curve(kt, k)) - slope * ktDb);
+    return Math.pow(1 / y, .6);
+  }
+  const glueRefGain = glueMakeup(GLUE_REF) * glueLegacyTrim(GLUE_REF);
+  let lastGlue = NaN, lastTrim = 1;
+  function glueSteadyTrim(gl) {
+    gl = Number.isFinite(gl) ? Math.max(0, Math.min(100, gl)) : GLUE_REF;
+    if (gl === GLUE_REF) return glueLegacyTrim(gl);
+    if (lastGlue !== gl) { lastGlue = gl; lastTrim = glueRefGain / glueMakeup(gl); }
+    return lastTrim;
+  }
+  const originalApplyRave = engine.applyRave;
+  engine.applyRave = function(t, p) {
+    originalApplyRave.call(this, t, p);
+    const gl = p.fx.glue ?? 0;
+    // Native Param::insert replaces same-type events at identical time, so
+    // this replaces the old trim target without another audio graph or clock.
+    if (UI.mixLevelMode !== 'classic' && gl !== GLUE_REF && this.nodes.glueOut)
+      this.nodes.glueOut.gain.setTargetAtTime(glueSteadyTrim(gl), t, .05);
+  };
+
   // ---------------- MIX: the console ----------------
   function mix() {
     const page = (typeof CON !== 'undefined' && CON.page) || 'level', r = APP.runtime, pm = r.pendingMix, S = APP.state, items = [];
-    CON_PAGES.forEach(([id, l], i) => items.push(B([i * 14 / 8, 0, 14 / 8, 1], l, 'NATIVE.conPage(' + q(id) + ')', { on: id === page, style: 'chip' })));
+    CON_PAGES.forEach(([id, l], i) => {
+      const n = mixCount(id);
+      items.push(B([i * 14 / 8, 0, 14 / 8, 1], l, 'NATIVE.conPage(' + q(id) + ')', { on: id === page, style: 'chip', sub: n ? n + ' MOD' : '', hue: n ? ACID : undefined }));
+    });
     TRACK_ORDER.forEach((t, j) => {
-      const sp = conSpec(t, page), v = sp.get();
-      items.push({ t: 'fader', r: [2 * j, 1, 2, 1], id: 'mix.' + t + '.' + page, label: DOCK_NAMES[t].toUpperCase(), hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v), set: 'NATIVE.conSet(' + q(t) + ',{v})', done: 'commit(false)' });
+      const sp = mixSpec(t, page), v = sp.get();
+      items.push({ t: 'fader', r: [2 * j, 1, 2, 1], id: 'mix.' + t + '.' + page, label: DOCK_NAMES[t].toUpperCase(), hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v), set: 'NATIVE.mixCellSet(' + q(t) + ',' + q(page) + ',{v})', done: 'commit(false)' });
       const mPend = pm && t in pm.mutes, sPend = pm && t in pm.solos;
       items.push(B([2 * j, 2, 1, 1], 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED }));
       items.push(B([2 * j + 1, 2, 1, 1], 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL }));
@@ -62,7 +159,9 @@
     items.push({ t: 'fader', r: [12, 1, 2, 1], id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' });
     items.push(B([12, 2, 2, 1], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
     items.push(B([12, 3, 2, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
-    return { cols: 14, rows: [34, 0, 34, 36], flex: 176, items, hint: CON_HINT[page] || '' };
+    items.push(B([0, 4, 7, 1], 'OVERVIEW · ' + mixTotal() + ' MOD', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
+    items.push(B([7, 4, 7, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
+    return { cols: 14, rows: [38, 0, 34, 36, 34], flex: 176, items, hint: CON_HINT[page] || '' };
   }
 
   // ---------------- PADS: drums, 303 and TB 2 keys, REC ----------------
@@ -222,7 +321,7 @@
     return { cols: 16, rows: [36, 70, 70, 28, 28, mode === 'pitch' ? 52 : 0.001, 38, 0, 36, 34], full: true, items };
   }
 
-  const PANELS = { tabs, mix, pads, fx, xy, loops, tb };
+  const PANELS = { tabs, mix, mixoverview: mixOverview, pads, fx, xy, loops, tb };
   Object.assign(G.NATIVE, {
     ui: UI,
     panel(name) { const f = PANELS[name]; return f ? f() : null; },
@@ -232,8 +331,32 @@
       if (id !== 'loops') UI.momMenu = null;
     },
     // MIX
-    conPage(id) { CON.page = id; lset('acidx.conPage', id); },
-    conSet(t, v) { const sp = conSpec(t, CON.page); sp.set(Math.round(Math.max(sp.min, Math.min(sp.max, v)))); },
+    conPage(id) { if (CON_PAGES.some(row => row[0] === id)) { CON.page = id; lset('acidx.conPage', id); } },
+    conSet(t, v) { NATIVE.mixCellSet(t, CON.page, v); },
+    mixCellSet(t, page, v) {
+      if (!TRACK_ORDER.includes(t) || !MIX_ROWS.some(row => row[0] === page) || !Number.isFinite(v)) return;
+      const sp = mixSpec(t, page);
+      sp.set(Math.round(Math.max(sp.min, Math.min(sp.max, v))));
+    },
+    mixFilter() { UI.mixChangedOnly = !UI.mixChangedOnly; },
+    mixLevelToggle() {
+      UI.mixLevelMode = UI.mixLevelMode === 'classic' ? 'steady' : 'classic';
+      lset('acidx.mfuxLevelMode', UI.mixLevelMode);
+      if (engine.ctx) engine.applyRave(engine.ctx.currentTime, APP.state.params);
+      toast(UI.mixLevelMode === 'classic' ? 'CLASSIC GLUE GAIN' : 'STEADY GLUE GAIN');
+    },
+    mixReset() {
+      if (!mixTotal()) return;
+      const m = activeMix(), params = APP.state.params;
+      for (const t of TRACK_ORDER) for (const [k] of MIX_ROWS) {
+        const sp = mixSpec(t, k);
+        if (k === 'decay' && (t === 'bass' || t === 'acid2')) params[t === 'bass' ? 'syn' : 'syn2'].decay = sp.def;
+        else m[t][k] = sp.def;
+      }
+      if (engine.ctx) { engine.applyMixer(); engine.updateParams(); }
+      commit(false);
+      toast('CHANNEL MIX RESET · MASTER & MUTES KEPT');
+    },
     throwSend(t, k, on) { if (on) run(async () => { await ensureAudio(); engine.throwSend(t, k, true); })(); else if (engine.ctx) engine.throwSend(t, k, false); },
     muteSync() { MOM.sync = !MOM.sync; lset('acidx.muteSync', MOM.sync ? '1' : '0'); if (!MOM.sync && typeof momentFlushMix === 'function') momentFlushMix(); },
     dryAll() { const m = activeMix(); for (const t of TRACKS) { m[t].echo = 0; m[t].space = 0; } engine.applyMixer && engine.applyMixer(); commit(false); toast('ALL ECHO AND SPACE OFF · UNDO BRINGS THEM BACK'); },

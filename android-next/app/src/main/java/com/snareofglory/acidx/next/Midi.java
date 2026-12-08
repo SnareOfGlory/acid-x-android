@@ -22,7 +22,11 @@ import java.util.Map;
  * USB MIDI controllers (MPC Key 37, minilogue xd, any class-compliant keyboard) for ACID-X N.
  * The core's navigator.requestMIDIAccess comes from web/midi_android.js and is fed from here: every input port of
  * every connected device is opened, its bytes are split into whole MIDI messages, and each message goes to the core
- * as window.__acidMidi.rx(portId, bytes). Clock and active-sensing bytes are dropped here.
+ * as window.__acidMidi.rx(portId, bytes). Active sensing and aftertouch are dropped here.
+ * TRACE MPC-KEY37-01: MIDI clock (an MPC Key 37 with Sync on) is followed here instead of being dropped: its 24 ticks per
+ * quarter note become one message per beat, __acidMidi.beat(portId, beat, periodMs, ageMs), with the beat number since
+ * the MPC started (song position included) and how long ago that beat's tick arrived, so the core can lock its grid to
+ * the MPC. While the MPC is stopped, __acidMidi.tempo(portId, periodMs) four times a second. One clock source at a time.
  */
 final class Midi {
     private static final String TAG = "ACIDX-MIDI";
@@ -32,6 +36,8 @@ final class Midi {
     private final Map<Integer, MidiDevice> devices = new LinkedHashMap<>();
     private final Map<String, JSONObject> ports = new LinkedHashMap<>();
     private boolean started;
+    private static volatile String clockOwner;     // the port whose clock is followed
+    private static volatile long clockOwnerAt;
 
     Midi(Context ctx) { this.ctx = ctx; }
 
@@ -123,20 +129,52 @@ final class Midi {
         Core.post(sb.toString());
     }
 
+    private static String fmt(double v) { return String.format(java.util.Locale.US, "%.3f", v); }
+
     /** Splits the byte stream into whole messages (running status, real-time bytes in between, SysEx skipped). */
     private final class Parser extends MidiReceiver {
         private final String id;
         private final int[] msg = new int[3];
         private int status, need, have;
         private boolean sysex;
+        // clock: the last 97 tick times (4 beats), the tick count since START (or since the song position on CONTINUE)
+        private final long[] ticks = new long[97];
+        private int nTicks, head, spp;
+        private long tickCount = -1, lastTempoPost;
+        private boolean running;
 
         Parser(String id) { this.id = id; }
+
+        private void clock(long ts) {
+            if (ts <= 0) ts = System.nanoTime();
+            if (clockOwner != null && !clockOwner.equals(id) && ts - clockOwnerAt < 1_000_000_000L) return;
+            clockOwner = id; clockOwnerAt = ts;
+            int prev = (head - 1 + ticks.length) % ticks.length;
+            if (nTicks > 0 && ts - ticks[prev] > 250_000_000L) nTicks = 0;   // a gap: the tempo starts over
+            ticks[head] = ts; head = (head + 1) % ticks.length; if (nTicks < ticks.length) nTicks++;
+            if (running) tickCount++;
+            boolean beat = running && tickCount >= 0 && tickCount % 24 == 0;
+            long now = System.nanoTime();
+            if (!beat && (running || now - lastTempoPost < 250_000_000L)) return;
+            if (nTicks < 13) return;
+            int oldest = (head - nTicks + ticks.length) % ticks.length;
+            double periodMs = (ts - ticks[oldest]) / 1e6 / (nTicks - 1) * 24.0;
+            if (periodMs < 150 || periodMs > 2000) return;   // 30-400 BPM
+            lastTempoPost = now;
+            if (beat) Core.post("window.__acidMidi&&window.__acidMidi.beat(" + JSONObject.quote(id) + "," + (tickCount / 24) + ","
+                    + fmt(periodMs) + "," + fmt((now - ts) / 1e6) + ")");
+            else Core.post("window.__acidMidi&&window.__acidMidi.tempo(" + JSONObject.quote(id) + "," + fmt(periodMs) + ")");
+        }
 
         @Override
         public void onSend(byte[] data, int offset, int count, long timestamp) {
             for (int i = offset; i < offset + count; i++) {
                 int b = data[i] & 0xFF;
-                if (b >= 0xF8) {  // real-time: may arrive anywhere; clock (F8) and active sensing (FE) are dropped
+                if (b >= 0xF8) {  // real-time: may arrive anywhere; clock (F8) is followed here, active sensing (FE) dropped
+                    if (b == 0xF8) { clock(timestamp); continue; }
+                    if (b == 0xFA) { running = true; tickCount = -1; }
+                    else if (b == 0xFB) { running = true; tickCount = spp * 6L - 1; }
+                    else if (b == 0xFC) running = false;
                     if (b == 0xFA || b == 0xFB || b == 0xFC || b == 0xFF) deliver(id, new int[]{b}, 1);
                     continue;
                 }
@@ -155,7 +193,9 @@ final class Midi {
                 if (status == 0) continue;  // data byte without a status: ignore
                 msg[1 + have] = b; have++;
                 if (have == need) {
-                    deliver(id, msg, 1 + need);
+                    int hi = status & 0xF0;
+                    if (status == 0xF2) spp = msg[1] | (msg[2] << 7);   // song position, in 16ths: CONTINUE starts from it
+                    if (hi != 0xA0 && hi != 0xD0) deliver(id, msg, 1 + need);   // aftertouch (pads, keys) never reaches the core
                     have = 0;
                     if (status >= 0xF0) status = 0;  // system common has no running status
                 }

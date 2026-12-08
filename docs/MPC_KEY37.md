@@ -1,0 +1,32 @@
+# MPC-KEY37-01 — AKAI MPC Key 37 as ACID-X N's controller (MF-uX build 16)
+
+Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc.py`, re-runnable),
+`android-next/.../Midi.java` (clock + filtering), `web/midi_android.js`, `web/panels_more.js` (MIDI sheet).
+
+## What was wrong in build 15
+- Pads and keys went through one channel-blind map: a learned knob on one channel also fired on the other,
+  and the pad notes didn't match any MPC Pad Perform preset.
+- AUTO learn grabbed CC 7/10/64/RPN/mode messages the MPC sends on its own.
+- Polyphonic/channel aftertouch from the pads and keys was posted to JS one message at a time (hundreds a second).
+- Program changes switched ACID-X loops whenever an MPC track changed.
+- MIDI clock (F8) was dropped, so ACID-X never followed the MPC tempo or downbeat.
+- No way to program the 303 from the keys.
+
+## Build 16
+- Profile `mpck37` auto-loads when the port name matches "MPC Key 37". Program change ignored. Mod wheel (CC 1) → 303 cutoff.
+  LEARN/AUTO are per channel (`ch:cc`); CC 0/32/6/38/7/10/64/96-101/120+ are never learned.
+- Keys (channel 1): play the selected line (303 or TB 2). Pads (channel 10, Pad Perform Chromatic C1 or C-2; C-2 auto-detected):
+  - Bank A: 1 kick, 2 snare, 3 clap, 4 hat, 5 open hat, 6 PLAY/STOP, 7 REC, 8 REST, 9 BUILD, 10 BREAK, 11 DROP, 12 STRIP,
+    13 FILL, 14 STUTTER, 15 SQUELCH, 16 WASH.
+  - Bank B: 1-8 loop P1-P8, 9 keys→303, 10 keys→TB 2, 11 AUTO MOVES, 12 BACK, 13-16 mute kick/snare/hats/clap. Banks C/D repeat A/B.
+- Step programming: loop stopped + REC (pad 7) → each key writes the next step (note, accent at velocity ≥ 100, slide when the
+  previous key is still held), pad 8 = rest, B12 = back one step.
+- Clock: Java averages up to 96 F8 ticks per input port (first port to send owns the clock), posts tempo 4×/s while stopped and a
+  beat on every quarter while running; FA restarts, FB continues from Song Position, FC stops. JS PLL: jump on a whole-beat or
+  repeated >12 ms error, otherwise pulls ≤6 ms per beat. NUDGE ±60 ms per device (stored).
+
+## Headless checks (desktop runner, simulated port "MPC Key 37 Port 1")
+- Step write: keys C/D#/G (G with D# held = slide), REST, C (vel 127 = accent), BACK, C → `[[12,1,0],[15,0,1],[19,0,0],-,[24,1,0]]`.
+- Clock 140 BPM and 150 BPM with 0-8 ms arrival jitter: BPM exact, lock from beat 1, |err| ≤ 4 ms over 24 beats.
+- FB with SPP 16 starts at tick 16; FC stops; SYNC OFF → FA starts on ACID-X's own tempo.
+- Not verifiable here: real USB-MIDI timing on the phone. If ACID-X sits early/late against the MPC, use NUDGE.
