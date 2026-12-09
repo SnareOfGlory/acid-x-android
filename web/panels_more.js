@@ -223,7 +223,7 @@
       rows.push(40); row++;
       items.push(T([0, row, 12, 1], midiSyncState(), { size: 10, hue: MSYNC.on && performance.now() - MSYNC.at < 1500 ? ACID : DIM, wrap: true })); rows.push(30); row++;
       for (const [i, line] of MPC_KEYS_HELP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 10 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(i ? wrapH(line, 62) : 24); row++; }
-      for (const [i, line] of MPC_SETUP.entries()) { items.push(T([0, row, 12, 1], line, { size: i ? 9.5 : 9.5, hue: i ? '#ffffff' : MIDIC, wrap: true })); rows.push(i ? wrapH(line, 66) : 24); row++; }
+      items.push(B([0, row, 12, 1], 'MPC AUTO SETUP ›', '@sheet:mpcsetup', { hue: MIDIC, sub: 'one step at a time, checked live' })); rows.push(52); row++;
       if (MX.showPads) {
         items.push(B([9, row, 3, 1], MX.padNotes === 'c-2' ? 'PADS C-2' : 'PADS C1', 'NATIVE.midiPads()', { style: 'chip' }));
         items.push(T([0, row, 9, 1], 'MPC PADS (bank A, channel 10) · tap one to try it', { size: 9.5, hue: MIDIC })); rows.push(36); row++;
@@ -290,7 +290,67 @@
     else if (k.dpitch) { DMO.touch[t] = !!on; if (!on) commit(false); }
   };
 
-  const more = { vox, eleven, samples, deck, midi, jamseg, enh, kicks };
+  // ---------------- MPC AUTO SETUP (TRACE MPC-SETUP-01): one step at a time, each turning green when it is seen working ----------------
+  N.testSound = () => run(mpcTestSound)();
+  N.mpcHeard = v => mpcHeard(!!v);
+  N.mpcSaved = () => mpcSaved();
+  N.mpcRestart = () => { mpcHeard(false); WIZ.saved = false; lput('acidx.mpcSetupDone', '0'); WIZ.keyAt = 0; MSYNC.at = 0; };
+  function mpcSetupSteps() {
+    const A = G.__acidAudio || { name: 'PHONE SPEAKER' }, usb = mpcConnected(), out = A.name || 'PHONE SPEAKER';
+    const snd = A.mpc ? {
+      ok: 'Sound goes to ' + out + ' over USB, out of its outputs to your amp.',
+      todo: ['The MPC is taking ACID-X\'s sound over USB. On the MPC: Main › + (New Track) › Audio.',
+        'Set that audio track\'s input to the USB input (USB 1,2), then tap its monitor button until it says IN.',
+        'Tap TEST SOUND. Hear the kick and the 303 through your amp? Tap I HEAR IT.'] }
+      : A.usb || A.wired ? {
+      ok: 'Sound goes to ' + out + ', into the MPC\'s inputs.',
+      todo: ['ACID-X\'s sound now goes to ' + out + '. Run a cable from it into the MPC\'s INPUTS 1-2 on the back (or straight into your amp).',
+        'On the MPC: Main › + (New Track) › Audio. Set its input to 1,2, tap its monitor button until it says IN, and turn up REC VOL on the back.',
+        'Tap TEST SOUND, then I HEAR IT.'] }
+      : {
+      ok: 'Sound stays on the phone (' + out + ').',
+      todo: ['Your MPC isn\'t offering sound over USB: only the MPC Key 37 G2 takes sound over USB on its own; the first Key 37 only does that as a computer\'s controller.',
+        'To play through your amp anyway: put a USB-C hub with a headphone jack on the phone (the MPC\'s USB goes on the hub too) and run a cable from the jack into the MPC\'s INPUTS 1-2. ACID-X moves its sound there by itself.',
+        'Then on the MPC: Main › + (New Track) › Audio, input 1,2, monitor IN.'], skip: true };
+    return [
+      { title: 'PLUG IN', done: !!usb, ok: 'Connected: ' + usb + '.',
+        todo: ['Plug the MPC\'s USB port (the square USB-B on the back) into the phone, with a USB-C adapter on the phone side.', 'Leave the MPC in its normal mode. ACID-X sees it within a second.'] },
+      { title: 'KEYS', done: WIZ.keyAt > 0, ok: 'Keys come through (channel ' + WIZ.keyCh + ').',
+        todo: ['On the MPC press MENU, tap the gear (Preferences), then the MIDI / Sync tab.', 'Under Output Ports, on USB MIDI Port 1 turn TRACK on.',
+          'Go to Main, tap + (New Track) › MIDI. Set its MIDI Output Port to USB MIDI Port 1.', 'Press MENU › Track View and tap that track\'s monitor button until it says IN.',
+          'Now press any key on the MPC.'] },
+      { title: 'SOUND', done: WIZ.heard, ok: snd.ok, todo: snd.todo, sound: true, skip: snd.skip },
+      { title: 'SAME TEMPO', done: MSYNC.at > 0, ok: 'MPC clock' + (MSYNC.bpm ? ' ' + MSYNC.bpm + ' BPM' : '') + ': PLAY on the MPC starts ACID-X in time.',
+        todo: ['MENU › gear › MIDI / Sync: on USB MIDI Port 1 turn SYNC on too.', 'Set Sync Send to MIDI Clock.', 'Press PLAY START on the MPC.'] },
+      { title: 'KEEP IT', done: WIZ.saved, ok: 'Saved as the MPC\'s template: new projects start set up.',
+        todo: ['On the MPC: MENU › Save, and save this project (call it ACID-X).', 'MENU › gear › Project Load/Save: set Template File to that project, so every new project starts like this.', 'Tap DONE.'], save: true }];
+  }
+  function mpcsetup() {
+    const items = [], rows = [36, 40], st = mpcSetupSteps(), cur = st.findIndex(x => !x.done);
+    items.push(T([0, 0, 9, 1], 'MPC KEY 37 SETUP', { size: 13, hue: MIDIC }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    items.push(T([0, 1, 12, 1], 'Each step turns green by itself when ACID-X sees it working. The MPC can\'t be changed from the phone, so do the one step shown.', { size: 9.5, hue: DIM, wrap: true }));
+    let row = 2;
+    st.forEach((x, i) => {
+      const now = i === cur, head = (x.done ? '✓  ' : now ? '●  ' : '○  ') + (i + 1) + ' · ' + x.title + (x.done ? '  ' + x.ok : '');
+      items.push(T([0, row, 12, 1], head, { size: now ? 13 : 10.5, hue: x.done ? ACID : now ? '#ffd23f' : DIM, wrap: true })); rows.push(x.done ? wrapH(head, 60) : now ? 30 : 24); row++;
+      if (!now) return;
+      x.todo.forEach((l, k) => { const t = (k + 1) + '. ' + l; items.push(T([0, row, 12, 1], t, { size: 11, hue: '#ffffff', wrap: true })); rows.push(wrapH(t, 54)); row++; });
+      if (x.sound) {
+        items.push(B([0, row, 4, 1], 'TEST SOUND', 'NATIVE.testSound()', { hue: ACID }));
+        items.push(B([4, row, 4, 1], 'I HEAR IT', 'NATIVE.mpcHeard(1)', { hue: MIDIC }));
+        if (x.skip) items.push(B([8, row, 4, 1], 'PHONE FOR NOW', 'NATIVE.mpcHeard(1)', { style: 'chip' }));
+        rows.push(52); row++;
+      }
+      if (x.save) { items.push(B([0, row, 4, 1], 'DONE', 'NATIVE.mpcSaved()', { hue: ACID })); rows.push(52); row++; }
+    });
+    if (cur < 0) { items.push(T([0, row, 12, 1], 'ALL SET. Keys play, PLAY on the MPC runs ACID-X in time, and the sound goes where you set it.', { size: 12, hue: ACID, wrap: true })); rows.push(52); row++; }
+    items.push(T([0, row, 8, 1], 'Sound now: ' + ((G.__acidAudio || {}).name || 'PHONE SPEAKER'), { size: 9.5, hue: DIM }));
+    items.push(B([8, row, 4, 1], 'START OVER', 'NATIVE.mpcRestart()', { style: 'chip' })); rows.push(40);
+    return { cols: 12, rows, items, live: true };
+  }
+
+  const more = { vox, eleven, samples, deck, midi, jamseg, enh, kicks, mpcsetup };
   const base = N.panel;
   N.panel = name => more[name] ? more[name]() : base(name);
 })();

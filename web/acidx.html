@@ -1756,24 +1756,24 @@ body.ui-x #note-editor.ned-pop .ctx-panel .btn{border-radius:9px;}
 globalThis.ACID_DRUM_MODELS={
   kick:[
     {id:'classic',name:'CLASSIC',grp:'ACID-X',desc:'Sub and punch, the ACID-X kick'},
-    {id:'dnbpunch',name:'DNB PUNCH',grp:'DNB',desc:'Tight, dry, hard-clipped knock'},
-    {id:'dnbheavy',name:'DNB HEAVY',grp:'DNB',desc:'Heavy, dry, thick body'},
-    {id:'roller',name:'ROLLER',grp:'DNB',desc:'Deep, long roller weight'},
+    {id:'dnbpunch',name:'DNB PUNCH',grp:'DNB',desc:'High, short, hard-clipped knock'},
+    {id:'dnbheavy',name:'DNB HEAVY',grp:'DNB',desc:'Low, thick, saturated body'},
+    {id:'roller',name:'ROLLER',grp:'DNB',desc:'Long rolling weight, thick and dry'},
     {id:'neuro',name:'NEURO',grp:'DNB',desc:'Folded, metallic knock'},
-    {id:'909',name:'909',grp:'CLUB',desc:'Round and punchy'},
+    {id:'909',name:'909',grp:'CLUB',desc:'Punchy, with a long audible pitch sweep'},
     {id:'808',name:'808',grp:'CLUB',desc:'Long deep boom'},
-    {id:'deep',name:'DEEP',grp:'CLUB',desc:'Soft and deep, small room'},
-    {id:'house',name:'HOUSE',grp:'CLUB',desc:'Round house kick, small room'},
+    {id:'deep',name:'DEEP',grp:'CLUB',desc:'Soft and low, roomy'},
+    {id:'house',name:'HOUSE',grp:'CLUB',desc:'Tight, warm, small room'},
     {id:'techno',name:'TECHNO',grp:'CLUB',desc:'Tight kick with a rumble tail'},
-    {id:'industrial',name:'INDUSTRIAL',grp:'CLUB',desc:'Driven kick, dark rumble'},
+    {id:'industrial',name:'INDUSTRIAL',grp:'CLUB',desc:'Low, driven kick, heavy dark rumble'},
     {id:'hardpunch',name:'HARD PUNCH',grp:'CLUB',desc:'Hard driven knock over a heavy sub'},
     {id:'hardtechno',name:'HARD TECHNO',grp:'HARD',desc:'Held square-driven tone for the beat, hard techno'},
     {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Kick fused with its dark, driven rumble for the beat'},
     {id:'harder',name:'HARDER',grp:'HARD',desc:'Bright punch into a driven tail, cut at the beat'},
-    {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Distorted, tuned tail'},
-    {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Raw, screaming tail'},
-    {id:'gabber',name:'GABBER',grp:'HARD',desc:'Overdriven 909'},
-    {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Fast, hard distorted kick'}],
+    {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Distorted tuned tail that bends down'},
+    {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screaming, tight distorted tail'},
+    {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909'},
+    {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick'}],
   snare:[
     {id:'classic',name:'CLASSIC',desc:'Two heads, wires and crack'},
     {id:'909',name:'909',desc:'Bright noise over two tones'},
@@ -1797,6 +1797,8 @@ globalThis.ACID_DRUM_MODELS={
 globalThis.acidDrumModel=(type,p)=>{const L=globalThis.ACID_DRUM_MODELS[type];let id=p?.[type]?.model;if(type==='kick'&&globalThis.ACID_KICK_FORGE?.OLD[id])id=ACID_KICK_FORGE.OLD[id];return L&&L.some(m=>m.id===id)?id:'classic';};
 /* Synthesizes one hit of a non-CLASSIC model into `bus`. Returns the time the hit has fully ended. */
 /* TRACE KICK-FORGE-01: the kicks, rebuilt the DRUM-FORGE X way (the kick types of the MPC plugin).
+ * KICK-FORGE-03 (build 20): 13 kicks re-voiced so no two sound alike (note, length, pitch sweep, knock and drive spread
+ *   apart; measured with a log-mel + envelope + pitch-path distance, closest pair 1.20 -> 2.35), levels kept as before.
  * Layered kicks: one sine whose pitch drops onto the note inside 15-25 ms (no rubber band), split into
  *   WEIGHT  the clean low body: the sine through a soft saturator plus a phase-locked 2nd harmonic, on its own envelope
  *   PUNCH   the same sine driven through a shaper and kept between ~100 Hz and ~3 kHz: the knock, faded out fast
@@ -1815,25 +1817,25 @@ const H=(f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pr
 const K={
   //            f0     a1  t1   a2  t2  subT  subP sub2 subSat shaper  pDrv pHP  pLP  pLvl pT    pP   tail     tLvl  mud  pres clip
   classic:   L(47.1,  3.6, 4,  .50, 10, .260, 1.5, .12, 1.3, 'round',  2.4, 100, 1800, .80, .070, 1.3, 'dry',    0,   -2,   0,  1.4),
-  dnbpunch:  L(55,    4.5, 3,  .40,  8, .125, 2.6, .30, 2.2, 'clip',   6,   110, 2200, 1.0, .085, 1.4, 'dry',    0,   -1.5, 1,  2.5),
-  dnbheavy:  L(49,    4.0, 3.5,.45,  9, .150, 2.6, .30, 2.0, 'thud',   9,   100, 2000, .95, .100, 1.4, 'dry',    0,   -1,  .5,  2.2),
-  roller:    L(46.2,  3.4, 4,  .40,  9, .170, 2.4, .30, 1.8, 'round',  8,    95, 1800, .90, .090, 1.4, 'dry',    0,    0,   0,  2.0),
-  neuro:     L(51.9,  5.0, 3,  .40,  8, .125, 2.5, .15, 2.0, 'hard',   3.4, 130, 2400, .90, .080, 1.3, 'dry',    0,   -2,  1.5, 2.4),
-  '909':     L(52,    3.0, 6,  .50, 12, .200, 1.8, .15, 1.6, 'round',  4,   120, 2000, .75, .060, 1.3, 'dry',    0,  -2.5, 1,  1.8),
+  dnbpunch:  L(61.7,  5.0, 2,  .35,  6, .090, 2.4, .25, 2.4, 'clip',   7,   140, 3500,1.05, .060, 1.4, 'dry',    0,   -1.5, 2,  2.6),
+  dnbheavy:  L(46.2,  3.6, 4,  .45, 10, .200, 2.2, .45, 3.0, 'thud',  10,    90, 1400, .90, .110, 1.4, 'dry',    0,   -1, -.5,  2.4),
+  roller:    L(43.65, 3.0, 5,  .35, 10, .380, 2.2, .40, 2.2, 'thud',   5,    90, 1500, .65, .070, 1.4, 'dry',    0,    0,  -1,  1.8),
+  neuro:     L(55,    5.5, 2.5,.40,  7, .110, 2.5, .15, 2.0, 'hard',   6,   300, 5000,1.00, .070, 1.2, 'dry',    0,   -2,   3,  2.4),
+  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .12, 1.6, 'round',  5,   170, 3600, .90, .045, 1.2, 'dry',    0,  -2.5, 2.5,1.8),
   '808':     L(43.65, 2.0, 5,  .20, 12, .500, 1.3, .15, 1.8, 'round',  3,   100, 1800, .45, .050, 1.2, 'dry',    0,   -2,   0,  1.3),
-  deep:      L(46.2,  3.2, 4.5,.45, 10, .220, 2.0, .18, 1.0, 'round',  4,   110, 2200, .60, .070, 1.4, 'room',  .25,  -3,   1,  1.2),
-  house:     L(49,    3.0, 5,  .45, 10, .190, 1.6, .10, 1.2, 'round',  3,   110, 1800, .45, .060, 1.3, 'room',  .20,  -3,   1,  1.2),
-  techno:    L(49,    3.5, 4,  .45, 10, .150, 2.2, .10, 1.6, 'thud',   8,   120, 2000, .80, .060, 1.3, 'rumble',.20,  -3,  1.5, 2.0),
-  industrial:L(46.2,  4.0, 4,  .50, 10, .170, 2.2, 0,   3.0, 'hard',   3,   140, 2200, .80, .090, 1.4, 'rumble',.20,  -2,  .5,  2.2),
+  deep:      L(41.2,  2.6, 5,  .40, 12, .320, 1.8, .15, 1.0, 'round',  3,   110, 1600, .25, .050, 1.4, 'room',  .35,  -3,  -2,  1.1),
+  house:     L(55,    2.2, 4,  .35,  8, .150, 1.8, .10, 1.3, 'round',  3,   120, 2200, .55, .040, 1.3, 'room',  .20,  -3,   1,  1.3),
+  techno:    L(51.9,  3.5, 3,  .40,  8, .100, 2.4, .10, 1.5, 'thud',   7,   140, 2600, .85, .045, 1.3, 'rumble',.24,  -3,  1.5, 2.0),
+  industrial:L(41.2, 4.4, 4,  .60, 12, .200, 2.0, 0,   4.5, 'hard',   7,   160, 2400, .90, .110, 1.4, 'rumble',.36,  -1,  -.5, 3.0),
   hardpunch: L(51.9,  6.0, 5,  .55, 11, .220, 2.5, 0,   2.0, 'clip',  14,   160, 2400, .80, .200, 1.6, 'dry',    0,    0,   3,  3.0),
   //            f0    sweep sweepT tail fade  g1  pre1 Q   dB  g2  pre2  Q   dB  hard  lp    mid   dB   sub  bend
-  hardstyle: H(55,    7,     9,   .30, .06,  6, 200, .8,  6,  5,  900, 1.2, 5,  0,  7500, 2500, 2.0, .55, -1),
-  rawstyle:  H(51.9,  8,     8,   .32, .05, 12, 350, 1,   8, 10, 1400, 2,   7, .6,  9000, 3200, 3.0, .45, -2),
-  gabber:    H(55,    6,    11,   .26, .07, 30, 180, .7,  4,  4,  700, .9,  3,  1,  6000, 1800, 1.0, .50,  0),
-  hardcore:  H(49,    9,     8,   .22, .05, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .50, -.5)
+  hardstyle: H(55,    7,    10,   .55, .07,  6, 200, .8,  7,  5,  900, 1.2, 5,  0,  7000, 2200, 2.0, .55, -4),
+  rawstyle:  H(51.9,  8,     7,   .38, .05, 14, 350, 1,   8, 12, 2200, 3,  10, .7, 10000, 3200, 4.0, .40,  0),
+  gabber:    H(49,   10,    12,   .26, .12, 40, 180, .7,  4,  6,  600, .9,  3,  1,  3800, 1200, 1.0, .55,  0),
+  hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
 };
 // level of each kick, measured at the default knobs: every kick hits as loud as the old CLASSIC (RMS of its first 100 ms)
-const KG={hardtechno:0.55,rumble:0.501,harder:0.741,classic:0.575,dnbpunch:0.562,dnbheavy:0.569,roller:0.543,neuro:0.569,'909':0.562,'808':0.537,deep:0.589,house:0.61,techno:0.562,industrial:0.519,hardpunch:0.507,hardstyle:0.537,rawstyle:0.569,gabber:0.582,hardcore:0.556};
+const KG={hardtechno:0.55,rumble:0.501,harder:0.741,classic:0.575,dnbpunch:0.635,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.522,hardpunch:0.507,hardstyle:0.524,rawstyle:0.6,gabber:0.567,hardcore:0.595};
 // TRACE KICK-FORGE-02: hard techno, rumble and harder kicks, measured from the reference samples he sent (8 hardcore
 // techno kicks, 9 rumble kicks at 140, one harder kick at 160): a tone held at full level for most of a beat (the
 // length follows the tempo), the pitch drop copied from the references (multiples of the note, every 2 ms for 200 ms),
@@ -7456,6 +7458,7 @@ function mpcKey(on,ch,note,vel){
   return midiNoteOn(ch,note,vel);
 }
 function mpcNote(on,ch,note,vel){
+  if(on){WIZ.keyAt=performance.now();WIZ.keyCh=ch+1;}
   if(ch!==9)return mpcKey(on,ch,note,vel);
   if(!on)return;const P=mpcPadOf(note);if(!P)return;
   MX.mon='PAD '+(P.bank?'ABCD'[P.bank]:'A')+(P.pad+1)+' (note '+note+') → '+mpcLabel(P.a);
@@ -7543,6 +7546,21 @@ const MPC_PADS_SETUP='Optional drum pads: a second MIDI track on channel 10 (inp
 function midiMon(d){const st=d[0]??0,cmd=st&0xF0,ch=(st&15)+1;
   if(cmd===0x90&&d[2])return 'CH'+ch+' NOTE '+d[1]+' v'+d[2];if(cmd===0x80||cmd===0x90)return 'CH'+ch+' NOTE '+d[1]+' off';if(cmd===0xB0)return 'CH'+ch+' CC '+d[1]+' = '+d[2];
   if(cmd===0xE0)return 'CH'+ch+' PITCH WHEEL';if(cmd===0xC0)return 'CH'+ch+' PROGRAM '+(d[1]+1);if(st===0xFA)return 'START';if(st===0xFB)return 'CONTINUE';if(st===0xFC)return 'STOP';if(st===0xF2)return 'SONG POSITION '+(((d[2]??0)<<7)|(d[1]??0));return '';}
+/* TRACE MPC-SETUP-01: what the MPC setup screen checks live (nothing on the MPC can be set from here: Akai gives no remote
+ * access to its settings, so the screen asks for one setting at a time and turns green when it sees it working):
+ * keys arriving (any note from the MPC), its clock (MSYNC.at), where the sound goes (window.__acidAudio, from
+ * AudioRoute.java), and the two steps only you can confirm (hearing it through the MPC, saving the template). */
+const WIZ={keyAt:0,keyCh:0,shown:false,heard:lget('acidx.mpcHeard','')==='1',saved:lget('acidx.mpcSetupDone','')==='1'};
+function mpcConnected(){return (MX.names||[]).find(n=>/mpc/i.test(n))||'';}
+function mpcSeenCheck(){
+  if(!mpcConnected()||WIZ.shown||WIZ.saved||typeof NATIVE==='undefined'||!NATIVE.openSheet)return;
+  WIZ.shown=true;setTimeout(()=>NATIVE.openSheet('mpcsetup'),600);
+}
+{const ap=midiAutoProfile;midiAutoProfile=function(){ap();mpcSeenCheck();};}
+function mpcHeard(v){WIZ.heard=v;lput('acidx.mpcHeard',v?'1':'0');}
+function mpcSaved(){WIZ.saved=true;lput('acidx.mpcSetupDone','1');toast('MPC SETUP DONE');}
+async function mpcTestSound(){await ensureAudio();const t=engine.ctx.currentTime+.03;drumHit({t:'kick'},110,t);drumHit({t:'kick'},110,t+.43);
+  if(!APP.runtime.isPlaying&&typeof tbAudition==='function')setTimeout(()=>tbAudition(0,true),200);}
 /* END MPC-KEY37-01 */
 function joyPush_unused(v){JOY.v=v;
   if(v<=.02){if(JOY.push){Object.assign(JOY.push.o,JOY.push.base);JOY.push=null;engine.updateParams?.();midiUiSync();saveStateDebounced();}return;}

@@ -1,4 +1,6 @@
 /* TRACE KICK-FORGE-01: the kicks, rebuilt the DRUM-FORGE X way (the kick types of the MPC plugin).
+ * KICK-FORGE-03 (build 20): 13 kicks re-voiced so no two sound alike (note, length, pitch sweep, knock and drive spread
+ *   apart; measured with a log-mel + envelope + pitch-path distance, closest pair 1.20 -> 2.35), levels kept as before.
  * Layered kicks: one sine whose pitch drops onto the note inside 15-25 ms (no rubber band), split into
  *   WEIGHT  the clean low body: the sine through a soft saturator plus a phase-locked 2nd harmonic, on its own envelope
  *   PUNCH   the same sine driven through a shaper and kept between ~100 Hz and ~3 kHz: the knock, faded out fast
@@ -17,25 +19,25 @@ const H=(f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pr
 const K={
   //            f0     a1  t1   a2  t2  subT  subP sub2 subSat shaper  pDrv pHP  pLP  pLvl pT    pP   tail     tLvl  mud  pres clip
   classic:   L(47.1,  3.6, 4,  .50, 10, .260, 1.5, .12, 1.3, 'round',  2.4, 100, 1800, .80, .070, 1.3, 'dry',    0,   -2,   0,  1.4),
-  dnbpunch:  L(55,    4.5, 3,  .40,  8, .125, 2.6, .30, 2.2, 'clip',   6,   110, 2200, 1.0, .085, 1.4, 'dry',    0,   -1.5, 1,  2.5),
-  dnbheavy:  L(49,    4.0, 3.5,.45,  9, .150, 2.6, .30, 2.0, 'thud',   9,   100, 2000, .95, .100, 1.4, 'dry',    0,   -1,  .5,  2.2),
-  roller:    L(46.2,  3.4, 4,  .40,  9, .170, 2.4, .30, 1.8, 'round',  8,    95, 1800, .90, .090, 1.4, 'dry',    0,    0,   0,  2.0),
-  neuro:     L(51.9,  5.0, 3,  .40,  8, .125, 2.5, .15, 2.0, 'hard',   3.4, 130, 2400, .90, .080, 1.3, 'dry',    0,   -2,  1.5, 2.4),
-  '909':     L(52,    3.0, 6,  .50, 12, .200, 1.8, .15, 1.6, 'round',  4,   120, 2000, .75, .060, 1.3, 'dry',    0,  -2.5, 1,  1.8),
+  dnbpunch:  L(61.7,  5.0, 2,  .35,  6, .090, 2.4, .25, 2.4, 'clip',   7,   140, 3500,1.05, .060, 1.4, 'dry',    0,   -1.5, 2,  2.6),
+  dnbheavy:  L(46.2,  3.6, 4,  .45, 10, .200, 2.2, .45, 3.0, 'thud',  10,    90, 1400, .90, .110, 1.4, 'dry',    0,   -1, -.5,  2.4),
+  roller:    L(43.65, 3.0, 5,  .35, 10, .380, 2.2, .40, 2.2, 'thud',   5,    90, 1500, .65, .070, 1.4, 'dry',    0,    0,  -1,  1.8),
+  neuro:     L(55,    5.5, 2.5,.40,  7, .110, 2.5, .15, 2.0, 'hard',   6,   300, 5000,1.00, .070, 1.2, 'dry',    0,   -2,   3,  2.4),
+  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .12, 1.6, 'round',  5,   170, 3600, .90, .045, 1.2, 'dry',    0,  -2.5, 2.5,1.8),
   '808':     L(43.65, 2.0, 5,  .20, 12, .500, 1.3, .15, 1.8, 'round',  3,   100, 1800, .45, .050, 1.2, 'dry',    0,   -2,   0,  1.3),
-  deep:      L(46.2,  3.2, 4.5,.45, 10, .220, 2.0, .18, 1.0, 'round',  4,   110, 2200, .60, .070, 1.4, 'room',  .25,  -3,   1,  1.2),
-  house:     L(49,    3.0, 5,  .45, 10, .190, 1.6, .10, 1.2, 'round',  3,   110, 1800, .45, .060, 1.3, 'room',  .20,  -3,   1,  1.2),
-  techno:    L(49,    3.5, 4,  .45, 10, .150, 2.2, .10, 1.6, 'thud',   8,   120, 2000, .80, .060, 1.3, 'rumble',.20,  -3,  1.5, 2.0),
-  industrial:L(46.2,  4.0, 4,  .50, 10, .170, 2.2, 0,   3.0, 'hard',   3,   140, 2200, .80, .090, 1.4, 'rumble',.20,  -2,  .5,  2.2),
+  deep:      L(41.2,  2.6, 5,  .40, 12, .320, 1.8, .15, 1.0, 'round',  3,   110, 1600, .25, .050, 1.4, 'room',  .35,  -3,  -2,  1.1),
+  house:     L(55,    2.2, 4,  .35,  8, .150, 1.8, .10, 1.3, 'round',  3,   120, 2200, .55, .040, 1.3, 'room',  .20,  -3,   1,  1.3),
+  techno:    L(51.9,  3.5, 3,  .40,  8, .100, 2.4, .10, 1.5, 'thud',   7,   140, 2600, .85, .045, 1.3, 'rumble',.24,  -3,  1.5, 2.0),
+  industrial:L(41.2, 4.4, 4,  .60, 12, .200, 2.0, 0,   4.5, 'hard',   7,   160, 2400, .90, .110, 1.4, 'rumble',.36,  -1,  -.5, 3.0),
   hardpunch: L(51.9,  6.0, 5,  .55, 11, .220, 2.5, 0,   2.0, 'clip',  14,   160, 2400, .80, .200, 1.6, 'dry',    0,    0,   3,  3.0),
   //            f0    sweep sweepT tail fade  g1  pre1 Q   dB  g2  pre2  Q   dB  hard  lp    mid   dB   sub  bend
-  hardstyle: H(55,    7,     9,   .30, .06,  6, 200, .8,  6,  5,  900, 1.2, 5,  0,  7500, 2500, 2.0, .55, -1),
-  rawstyle:  H(51.9,  8,     8,   .32, .05, 12, 350, 1,   8, 10, 1400, 2,   7, .6,  9000, 3200, 3.0, .45, -2),
-  gabber:    H(55,    6,    11,   .26, .07, 30, 180, .7,  4,  4,  700, .9,  3,  1,  6000, 1800, 1.0, .50,  0),
-  hardcore:  H(49,    9,     8,   .22, .05, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .50, -.5)
+  hardstyle: H(55,    7,    10,   .55, .07,  6, 200, .8,  7,  5,  900, 1.2, 5,  0,  7000, 2200, 2.0, .55, -4),
+  rawstyle:  H(51.9,  8,     7,   .38, .05, 14, 350, 1,   8, 12, 2200, 3,  10, .7, 10000, 3200, 4.0, .40,  0),
+  gabber:    H(49,   10,    12,   .26, .12, 40, 180, .7,  4,  6,  600, .9,  3,  1,  3800, 1200, 1.0, .55,  0),
+  hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
 };
 // level of each kick, measured at the default knobs: every kick hits as loud as the old CLASSIC (RMS of its first 100 ms)
-const KG={hardtechno:0.55,rumble:0.501,harder:0.741,classic:0.575,dnbpunch:0.562,dnbheavy:0.569,roller:0.543,neuro:0.569,'909':0.562,'808':0.537,deep:0.589,house:0.61,techno:0.562,industrial:0.519,hardpunch:0.507,hardstyle:0.537,rawstyle:0.569,gabber:0.582,hardcore:0.556};
+const KG={hardtechno:0.55,rumble:0.501,harder:0.741,classic:0.575,dnbpunch:0.635,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.522,hardpunch:0.507,hardstyle:0.524,rawstyle:0.6,gabber:0.567,hardcore:0.595};
 // TRACE KICK-FORGE-02: hard techno, rumble and harder kicks, measured from the reference samples he sent (8 hardcore
 // techno kicks, 9 rumble kicks at 140, one harder kick at 160): a tone held at full level for most of a beat (the
 // length follows the tempo), the pitch drop copied from the references (multiples of the note, every 2 ms for 200 ms),

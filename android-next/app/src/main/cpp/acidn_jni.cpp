@@ -182,6 +182,7 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
   std::unique_ptr<oboe::LatencyTuner> tuner;
   std::atomic<wan::Engine*> engine{nullptr};
   std::atomic<bool> wantRunning{false}, foreground{true};
+  std::atomic<int32_t> deviceId{0};          // TRACE AUDIO-ROUTE-01: 0 = Android's choice, else the output picked by AudioRoute.java
   int32_t sampleRate = 0;
   float L[wan::Q], R[wan::Q];
   int pos = wan::Q;
@@ -215,9 +216,12 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
         ->setContentType(oboe::ContentType::Music)->setFormatConversionAllowed(true)->setChannelConversionAllowed(true)
         ->setDataCallback(this)->setErrorCallback(this);
     if (sampleRate > 0) b.setSampleRate(sampleRate)->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium);
+    int32_t dev = deviceId.load();
+    if (dev > 0) b.setDeviceId(dev);
     std::shared_ptr<oboe::AudioStream> s;
     oboe::Result r = b.openStream(s);
     if (r != oboe::Result::OK) { b.setSharingMode(oboe::SharingMode::Shared); r = b.openStream(s); }
+    if (r != oboe::Result::OK && dev > 0) { LOG("device %d would not open, using the default output", dev); b.setDeviceId(oboe::kUnspecified); r = b.openStream(s); }
     if (r != oboe::Result::OK) { LOG("open failed: %s", oboe::convertToText(r)); stream.reset(); tuner.reset(); return false; }
     tuner.reset();
     stream = s;
@@ -230,6 +234,18 @@ class Audio : public oboe::AudioStreamDataCallback, public oboe::AudioStreamErro
     return true;
   }
   void startStream() { if (stream) stream->requestStart(); }
+  /** TRACE AUDIO-ROUTE-01: move the output to another device (the MPC over USB, a headphone adapter...), 0 = default */
+  void route(int32_t id) {
+    if (deviceId.load() == id && (!stream || id == 0 || stream->getDeviceId() == id)) return;
+    deviceId.store(id);
+    if (!stream) return;
+    std::shared_ptr<oboe::AudioStream> old = stream;
+    old->stop(); old->close();            // its callback has returned before the tuner goes
+    stream.reset(); tuner.reset();
+    openStream();
+    if (wantRunning && foreground) startStream();
+  }
+  int32_t routedTo() { return stream ? stream->getDeviceId() : 0; }
   void stopStream() { if (stream) stream->stop(); }
   bool running() { return stream && stream->getState() == oboe::StreamState::Started; }
   void resetEngine() {
@@ -481,6 +497,14 @@ JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_midiDevices(JNIEnv*
 }
 
 JNIEXPORT jboolean JNICALL Java_com_snareofglory_acidx_next_Core_ready(JNIEnv*, jclass) { return gCtl && gCtl->ready; }
+JNIEXPORT void JNICALL Java_com_snareofglory_acidx_next_Core_setOutputDevice(JNIEnv*, jclass, jint id) {
+  std::lock_guard<std::mutex> g(gAudioMu);
+  gAudio.route(id);
+}
+JNIEXPORT jint JNICALL Java_com_snareofglory_acidx_next_Core_outputDevice(JNIEnv*, jclass) {
+  std::lock_guard<std::mutex> g(gAudioMu);
+  return gAudio.routedTo();
+}
 
 // a file the user picked (or anything Java hands over): stored as a blob the core then reads by key
 JNIEXPORT jboolean JNICALL Java_com_snareofglory_acidx_next_Core_putBlob(JNIEnv* env, jclass, jstring key, jbyteArray data) {

@@ -69,6 +69,7 @@ function mpcKey(on,ch,note,vel){
   return midiNoteOn(ch,note,vel);
 }
 function mpcNote(on,ch,note,vel){
+  if(on){WIZ.keyAt=performance.now();WIZ.keyCh=ch+1;}
   if(ch!==9)return mpcKey(on,ch,note,vel);
   if(!on)return;const P=mpcPadOf(note);if(!P)return;
   MX.mon='PAD '+(P.bank?'ABCD'[P.bank]:'A')+(P.pad+1)+' (note '+note+') → '+mpcLabel(P.a);
@@ -156,3 +157,18 @@ const MPC_PADS_SETUP='Optional drum pads: a second MIDI track on channel 10 (inp
 function midiMon(d){const st=d[0]??0,cmd=st&0xF0,ch=(st&15)+1;
   if(cmd===0x90&&d[2])return 'CH'+ch+' NOTE '+d[1]+' v'+d[2];if(cmd===0x80||cmd===0x90)return 'CH'+ch+' NOTE '+d[1]+' off';if(cmd===0xB0)return 'CH'+ch+' CC '+d[1]+' = '+d[2];
   if(cmd===0xE0)return 'CH'+ch+' PITCH WHEEL';if(cmd===0xC0)return 'CH'+ch+' PROGRAM '+(d[1]+1);if(st===0xFA)return 'START';if(st===0xFB)return 'CONTINUE';if(st===0xFC)return 'STOP';if(st===0xF2)return 'SONG POSITION '+(((d[2]??0)<<7)|(d[1]??0));return '';}
+/* TRACE MPC-SETUP-01: what the MPC setup screen checks live (nothing on the MPC can be set from here: Akai gives no remote
+ * access to its settings, so the screen asks for one setting at a time and turns green when it sees it working):
+ * keys arriving (any note from the MPC), its clock (MSYNC.at), where the sound goes (window.__acidAudio, from
+ * AudioRoute.java), and the two steps only you can confirm (hearing it through the MPC, saving the template). */
+const WIZ={keyAt:0,keyCh:0,shown:false,heard:lget('acidx.mpcHeard','')==='1',saved:lget('acidx.mpcSetupDone','')==='1'};
+function mpcConnected(){return (MX.names||[]).find(n=>/mpc/i.test(n))||'';}
+function mpcSeenCheck(){
+  if(!mpcConnected()||WIZ.shown||WIZ.saved||typeof NATIVE==='undefined'||!NATIVE.openSheet)return;
+  WIZ.shown=true;setTimeout(()=>NATIVE.openSheet('mpcsetup'),600);
+}
+{const ap=midiAutoProfile;midiAutoProfile=function(){ap();mpcSeenCheck();};}
+function mpcHeard(v){WIZ.heard=v;lput('acidx.mpcHeard',v?'1':'0');}
+function mpcSaved(){WIZ.saved=true;lput('acidx.mpcSetupDone','1');toast('MPC SETUP DONE');}
+async function mpcTestSound(){await ensureAudio();const t=engine.ctx.currentTime+.03;drumHit({t:'kick'},110,t);drumHit({t:'kick'},110,t+.43);
+  if(!APP.runtime.isPlaying&&typeof tbAudition==='function')setTimeout(()=>tbAudition(0,true),200);}

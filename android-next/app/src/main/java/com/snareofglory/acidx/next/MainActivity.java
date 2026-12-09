@@ -44,6 +44,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private TextView toast;
     private SplashView splash;
     private FrameLayout root;
+    private AudioRoute audioRoute;
     private MenuButtons.Btn splashMine, splashOrig;
     private boolean dirty = true, menuDirty;
     private volatile boolean started;
@@ -98,6 +99,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         col.addView(tabs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(50)));
         panel.setVisibility(View.GONE);
         midi = new Midi(getApplicationContext());
+        audioRoute = new AudioRoute(this);                     // TRACE AUDIO-ROUTE-01: the sound follows the MPC / USB / wired output
+        audioRoute.start();
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
@@ -275,6 +278,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 .add(new MenuButtons.Btn("DECK", 0xFFFF7700, () -> { closeMenu(); openSheet("deck"); }))
                 .add(new MenuButtons.Btn("MIDI LEARN", 0xFF3FD0E6, () -> { closeMenu(); openSheet("midi"); })));
         menuButtons.rows.add(new MenuButtons.Row("RECORD").add(rec));
+        menuButtons.rows.add(new MenuButtons.Row("MPC KEY 37")
+                .add(new MenuButtons.Btn("AUTO SETUP", 0xFF3FD0E6, () -> { closeMenu(); openSheet("mpcsetup"); }))
+                .add(new MenuButtons.Btn("TEST SOUND", Ui.ACID, () -> Core.post("NATIVE.testSound()"))));
         splashMine = new MenuButtons.Btn("MY GIF", 0xFFFF4FD8, () -> pick("splash", ""));
         splashOrig = new MenuButtons.Btn("ORIGINAL", Ui.ACID, this::splashOriginal);
         menuButtons.rows.add(new MenuButtons.Row("SPLASH").add(splashMine).add(splashOrig)
@@ -314,6 +320,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
 
     @Override public void openMenu() { reactive.suspend(); menu.setVisibility(View.VISIBLE); menuDirty = true; }
     private void closeMenu() { menu.setVisibility(View.GONE); }
+    @Override protected void onDestroy() { if (audioRoute != null) audioRoute.stop(); super.onDestroy(); }
+
     @Override public void onBackPressed() {
         if (splash != null && splash.showing()) splash.skip();
         else if (sheetName != null) closeSheet();
@@ -526,13 +534,14 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
                 if (e == null) continue;
                 String type = e.optString("type");
                 if (type.equals("toast") || type.equals("error")) showToast(e.optString("text"), e.optInt("ms", 2200));
+                else if (type.equals("sheet")) { if (menu.getVisibility() == View.VISIBLE) closeMenu(); openSheet(e.optString("name")); }
                 else { dirty = true; menuDirty = true; panelDirty = true; }
             }
             JSONObject ph = fr.optJSONObject(1);
             JSONObject idx = ph == null ? null : ph.optJSONObject("indices");
             if (!same(idx, jam.playhead)) { jam.playhead = idx; jam.invalidate(); panel.playhead = idx; if (tab.equals("tb")) panel.invalidate(); }
             if (!fr.optBoolean(2)) return;
-            if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); if (splash != null) splash.ready(); }
+            if (!wasReady) { wasReady = true; midi.start(); refreshTabs(); audioRoute.tellCore(); if (splash != null) splash.ready(); }
             long now = System.currentTimeMillis();
             if (tabsDirty) refreshTabs();
             if (panelDirty || (playing || anyLive()) && now - panelAt > 300) refreshPanel(now);

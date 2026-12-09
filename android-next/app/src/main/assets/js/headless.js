@@ -19,6 +19,8 @@
   G.NATIVE = {
     ready: false,
     __dirty(what) { emit('dirty', { what }); },
+    /* asks the native side to open one of its sheets (the MPC setup when an MPC is first plugged in) */
+    openSheet(name) { emit('sheet', { name: String(name) }); },
     /* toasts, status lines, errors and redraw hints since the last call */
     events() { return EV.splice(0); },
     /* what the JAM screen draws */

@@ -31,6 +31,9 @@ final class Core {
     static native String query(String expr, int timeoutMs);
     static native void post(String expr);
     static native boolean ready();
+    /** TRACE AUDIO-ROUTE-01: the output device for the engine (AudioDeviceInfo id), 0 = Android's choice */
+    static native void setOutputDevice(int id);
+    static native int outputDevice();
     static native void setForeground(boolean fg);
     /** Read-only, lock-free visual telemetry; bypasses QuickJS and the control queue. */
     static native void setVisualMeterEnabled(boolean enabled);

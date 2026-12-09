@@ -65,3 +65,19 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   Checked: held G3 turned the line `[0,12,-5,0,0,0]` into `[7,19,2,7,7,7]`, release restored it.
 - The MPC setup is three settings and one MIDI track (output USB MIDI Port 1 Track + Sync, Sync Send MIDI Clock; one MIDI
   track to USB MIDI Port 1; its monitor set to IN). Pads on channel 10 are optional and folded away on the MIDI screen.
+
+# Build 20 — MPC AUTO SETUP, sound out of the MPC, kicks that don't sound alike
+
+- MPC-SETUP-01: a setup screen (opens by itself the first time an MPC is plugged in; also ⋮ › MPC KEY 37 › AUTO SETUP and
+  the MIDI screen). Akai gives no remote access to the MPC's settings, so the screen shows one step at a time and turns
+  each green when it sees it work: PLUG IN (MPC port seen), KEYS (a note arrives), SOUND (where the sound goes + TEST
+  SOUND / I HEAR IT), SAME TEMPO (MPC clock arrives), KEEP IT (save as the MPC's template, DONE). START OVER resets it.
+- AUDIO-ROUTE-01 (AudioRoute.java + Core.setOutputDevice → Oboe setDeviceId, stream reopened): the sound follows the
+  gear: an MPC offering USB audio (Key 37 G2 standalone) > other USB audio > wired/line > Android's choice. The first
+  Key 37 has no USB audio in standalone (USB audio only in controller mode with a computer), so its route is a cable
+  into the MPC's inputs; the setup screen says so.
+- KICK-FORGE-03: 13 kicks re-voiced (DNB PUNCH, DNB HEAVY, ROLLER, NEURO, 909, DEEP, HOUSE, TECHNO, INDUSTRIAL, HARDSTYLE,
+  RAWSTYLE, GABBER, HARDCORE): note, length, pitch sweep, knock and drive spread apart. Measured on one hit each at 140
+  BPM (log-mel spectrogram + level envelope + pitch path): closest pair before 1.20 (TECHNO/INDUSTRIAL), 7 pairs under
+  2.2; after, closest 2.35 (ROLLER/DEEP). Each re-levelled to its old loudness (RMS of the first 100 ms).
+  CLASSIC, 808, HARD PUNCH and the three from his references (HARD TECHNO, RUMBLE, HARDER) unchanged.
