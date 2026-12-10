@@ -81,3 +81,14 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   BPM (log-mel spectrogram + level envelope + pitch path): closest pair before 1.20 (TECHNO/INDUSTRIAL), 7 pairs under
   2.2; after, closest 2.35 (ROLLER/DEEP). Each re-levelled to its old loudness (RMS of the first 100 ms).
   CLASSIC, 808, HARD PUNCH and the three from his references (HARD TECHNO, RUMBLE, HARDER) unchanged.
+
+# Build 21 — acid octave, HARDSTYLE reverse bass
+
+- Checked "the acid sounds off": the 303 alone (default pattern and knobs, drums muted) renders bit-for-bit the same in
+  builds from pass 3 (9b02784), the kick builds (46ee45e), MF-uX 15 (9ca31fc) and 20. The voice didn't change; the notes
+  going into it did: the TB keys (PITCH and STEP) started at C1, an octave under the built-in lines (median C2, range
+  C1–C3, 60 % accents, 60 % slides), and the MPC keys played an octave above their names (MIDI 60 "C3" → C4).
+- ACID-OCT-01: TB keys now start at C2 (DOWN = C1, UP = C3); on the MPC, MIDI 48 = C2 (names match the MPC's, its keys
+  sit where acid lines live). Other MIDI keyboards keep MIDI 36 = C2.
+- KICK-FORGE-04: HARDSTYLE = short distorted hit + reverse-bass tail (the body's note driven, swelling up after the drive
+  from about -37 dB to the hit's level, low-pass opening 260 Hz → 5.2 kHz, pitch rising 3 semitones, cut on the next beat).

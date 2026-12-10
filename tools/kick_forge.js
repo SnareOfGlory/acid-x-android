@@ -31,7 +31,7 @@ const K={
   industrial:L(41.2, 4.4, 4,  .60, 12, .200, 2.0, 0,   4.5, 'hard',   7,   160, 2400, .90, .110, 1.4, 'rumble',.36,  -1,  -.5, 3.0),
   hardpunch: L(51.9,  6.0, 5,  .55, 11, .220, 2.5, 0,   2.0, 'clip',  14,   160, 2400, .80, .200, 1.6, 'dry',    0,    0,   3,  3.0),
   //            f0    sweep sweepT tail fade  g1  pre1 Q   dB  g2  pre2  Q   dB  hard  lp    mid   dB   sub  bend
-  hardstyle: H(55,    7,    10,   .55, .07,  6, 200, .8,  7,  5,  900, 1.2, 5,  0,  7000, 2200, 2.0, .55, -4),
+  hardstyle: H(55,    7,    10,   .09, .03,  6, 200, .8,  7,  5,  900, 1.2, 5,  0,  7000, 2200, 2.0, .55,  0),
   rawstyle:  H(51.9,  8,     7,   .38, .05, 14, 350, 1,   8, 12, 2200, 3,  10, .7, 10000, 3200, 4.0, .40,  0),
   gabber:    H(49,   10,    12,   .26, .12, 40, 180, .7,  4,  6,  600, .9,  3,  1,  3800, 1200, 1.0, .55,  0),
   hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
@@ -57,6 +57,7 @@ Object.assign(K,{
   // HARDER is the hard-kick recipe (EQ -> drive twice) held for the beat: its measured tail matches RAWSTYLE/HARDCORE
   //            f0  sweep sweepT tail fade   g1  pre1 Q  dB  g2  pre2  Q   dB  hard  lp    mid  dB   sub  bend
   harder:    H(46,  12,  13,    .98, .002, 22, 260, 1,  6,  8, 1100, 1.6, 6, .8,  9000, 2800, 6,   .5,  0)});
+K.hardstyle.rev={start:.07,end:.96,tau:.11,lvl:.62,from:-3,drive:5,lo:260,hi:5200};   // KICK-FORGE-04: the hit, then a reverse-bass tail
 K.harder.beats=1;K.harder.b2=.3;K.harder.punch={k:20,b:.3,hz:1800,q:.8,lvl:2.5,hold:.045,fade:.02,duck:.35};K.rumble.sub=.4;          // tail = 0.98 of a beat (minus its fade) at DECAY 50
 const OLD={dist:'hardpunch',hard:'hardpunch'};                          // the kicks before KICK-FORGE-01 (old RUMBLE is the new one)
 globalThis.ACID_KICK_FORGE={K,KG,OLD};
@@ -190,7 +191,23 @@ globalThis.acidKickHit=function(X){
       for(let i=0;i<24;i++)pc[i]=pl*Math.exp(-6.91*i/23);pc[23]=0;
       pe.gain.setValueAtTime(0,time);pe.gain.linearRampToValueAtTime(pl,time+.001);pe.gain.setValueAtTime(pl,time+P.hold);pe.gain.setValueCurveAtTime(pc,time+P.hold+.0001,P.fade);
       vg.connect(pd);pd.connect(pb);pb.connect(pe);pe.connect(hp);}
-    end=time+tEnd+.01;o.start(time);o.stop(end);track(o);
+    let rEnd=0;
+    if(m.rev){// KICK-FORGE-04 (HARDSTYLE): a reverse-bass tail, a decaying, pitch-dropping distorted kick tail played backwards:
+      // the body's note, driven, swells up from quiet and dull to full and bright (level and low-pass both rise after the
+      // drive, so the swell isn't flattened by it), its pitch climbs back up, and it cuts right before the next beat.
+      // DECAY moves where the swell starts; it always ends on the beat.
+      const R=m.rev,beat=4*(X.stepDur||.107),re=Math.max(.14,beat*R.end),rs=Math.min(re*.6,R.start/Math.min(1.5,Math.max(.5,D)));
+      const ro=osc(),rin=gain(.9),rd=shaper(curve('rv'+R.drive,x=>Math.tanh(R.drive*x)/Math.tanh(R.drive)),'2x'),rlp=bq('lowpass',R.lo,.9),rg=gain(0),n=64,rc=new Float32Array(n);
+      for(let i=0;i<n;i++){const t=rs+(re-rs)*i/(n-1);rc[i]=R.lvl*Math.exp(-(re-t)/R.tau)*Math.min(1,i/4);}
+      rg.gain.setValueAtTime(0,time+rs);rg.gain.setValueCurveAtTime(rc,time+rs+.0001,re-rs);rg.gain.linearRampToValueAtTime(0,time+re+.006);
+      rlp.frequency.setValueAtTime(R.lo,time+rs);rlp.frequency.exponentialRampToValueAtTime(clampN(R.hi*Math.pow(2,T/30),1500,12000),time+re);
+      ro.frequency.setValueAtTime(m.f0*Math.pow(2,R.from/12),time+rs);ro.frequency.exponentialRampToValueAtTime(m.f0,time+re);
+      ro.connect(rin);rin.connect(rd);rd.connect(rlp);rlp.connect(rg);rg.connect(hp);
+      const rl=bq('lowpass',90,.707),rw=gain(0);rw.gain.setValueAtTime(0,time+rs);rw.gain.setValueCurveAtTime(rc.map(v=>v*m.subLvl),time+rs+.0001,re-rs);rw.gain.linearRampToValueAtTime(0,time+re+.006);
+      ro.connect(rl);rl.connect(rw);rw.connect(hp);                                         // its clean weight under it
+      ro.start(time+rs);rEnd=re+.01;ro.stop(time+rEnd);track(ro);
+    }
+    end=time+Math.max(tEnd,rEnd)+.01;o.start(time);o.stop(end);track(o);
   }
   // ---- the tail: the hit (after its fade-out gain) feeds the kick's room or rumble
   if(m.tail==='room'||m.tail==='rumble'){

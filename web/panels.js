@@ -439,7 +439,7 @@
     // TB
     tbMode(m) { TB.mode = m; if (m !== 'trans') lset('acidx.ntbMode', m); },
     stepCur(i) { TB.scur = i; TB.mode = 'step'; },
-    stepKey(semi) { hap(); G.NATIVE.stepWrite(clamp(-12 + semi + TB.oct * 12, -36, 36), false, false); },
+    stepKey(semi) { hap(); G.NATIVE.stepWrite(clamp(semi + TB.oct * 12, -36, 36), false, false); },   // ACID-OCT-01: C2 up
     /* writes note n (accent a) at the STEP cursor and moves on; slide = glide into it from the step before (MPC keys held legato) */
     stepWrite(n, a, slide) {
       const p = tbEnsure(), lane = p[tbL()], len = stepLen(), i = (TB.scur || 0) % len, prev = TB.slast != null ? lane[TB.slast] : null;

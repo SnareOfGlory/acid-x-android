@@ -46,6 +46,10 @@ function mpcPadOf(note){
  *  - loop playing: hold a key and the acid lines follow it (transpose, C3 = MIDI 60 = as written); let go = back;
  *  - loop stopped: the key plays the 303 (or TB 2), as before. With REC on, recording / step programming as before. */
 const MKEY={held:[],prev:null,stepHeld:new Set()};
+/* TRACE ACID-OCT-01: which MIDI note is ACID-X's C2 (n 0, 65.4 Hz). The MPC names MIDI 60 "C3"; ACID-X's C3 is n 12, so
+ * on the MPC MIDI 48 = C2: the note pressed has the same name in ACID-X and the Key 37's keys sit where acid lines live
+ * (before: MIDI 36, which put every MPC key an octave above its name). Other keyboards keep MIDI 36. */
+function midiKeyBase(){const pr=MIDI_PROFILES.find(x=>x.id===MX.profile);return midiIsMpc(pr)?48:36;}
 function mpcKeyName(n){return ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][((n%12)+12)%12]+(Math.floor(n/12)-2);}
 function mpcTranspose(){
   const r=APP.runtime,last=MKEY.held[MKEY.held.length-1];
@@ -62,7 +66,7 @@ function mpcKey(on,ch,note,vel){
     return midiNoteOff(ch,note);
   }
   if(TB.open&&TB.mode==='step'&&typeof NATIVE!=='undefined'&&NATIVE.stepWrite){
-    const n=clamp(note-36,-36,36),i=NATIVE.stepWrite(n,vel>=100,MKEY.stepHeld.size>0);MKEY.stepHeld.add(note);
+    const n=clamp(note-midiKeyBase(),-36,36),i=NATIVE.stepWrite(n,vel>=100,MKEY.stepHeld.size>0);MKEY.stepHeld.add(note);
     MX.mon='STEP '+(i+1)+' ← '+noteName(n)+(vel>=100?' ACCENT':'')+(MKEY.stepHeld.size>1?' · SLIDE INTO IT':'');midiUiSync();return;
   }
   if(r.isPlaying&&!KEYS.rec){MKEY.held=MKEY.held.filter(x=>x!==note);MKEY.held.push(note);return mpcTranspose();}
@@ -99,11 +103,11 @@ function midiStepLane(){return KEYS.voice==='tb2'?'acid2':'bass';}
 function midiStepCur(){return TB.open&&TB.mode==='step'&&tbL()===midiStepLane()?(TB.scur||0):MSTEP.idx;}
 function midiStepGo(i,wrote){MSTEP.idx=i;if(tbL()===midiStepLane()){TB.scur=i;if(wrote!==undefined)TB.slast=wrote;}}
 function midiStepNote(note,vel){
-  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len,n=clamp(note-36,-36,36),a=vel>=100;
+  const p=APP.state.patterns[APP.state.currentPattern],lane=midiStepLane(),len=midiStepLen(),i=midiStepCur()%len,n=clamp(note-midiKeyBase(),-36,36),a=vel>=100;
   const slide=MSTEP.held.size>0&&MSTEP.last!==null&&p[lane][MSTEP.last]?.on;if(slide)p[lane][MSTEP.last].s=true;   // legato = slide into this step
   p[lane][i]={...C.createEmptyStep(),on:true,n,a,gate:60};if(lane==='acid2')delete p.tbSig2;else delete p.tbSig;
   MSTEP.held.set(note,i);MSTEP.last=i;midiStepGo((i+1)%len,i);
-  keyDown(0,{pointerId:'midi'+note,clientX:0,clientY:0,midiNote:note-36,midiVel:vel},document.querySelector('.play-pad')||document.body);
+  keyDown(0,{pointerId:'midi'+note,clientX:0,clientY:0,midiNote:note-midiKeyBase(),midiVel:vel},document.querySelector('.play-pad')||document.body);
   MX.mon='STEP '+(i+1)+' ← '+noteName(n)+(a?' ACCENT':'')+(slide?' · SLIDE INTO IT':'');
   toast('STEP '+(i+1)+'/'+len+' · '+noteName(n)+(a?' · ACCENT':'')+(slide?' · SLIDE FROM THE STEP BEFORE':''),1100);
   commit(false);updateGridUI?.();midiUiSync();
