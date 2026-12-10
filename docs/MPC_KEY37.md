@@ -92,3 +92,25 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   sit where acid lines live). Other MIDI keyboards keep MIDI 36 = C2.
 - KICK-FORGE-04: HARDSTYLE = short distorted hit + reverse-bass tail (the body's note driven, swelling up after the drive
   from about -37 dB to the hit's level, low-pass opening 260 Hz → 5.2 kHz, pitch rising 3 semitones, cut on the next beat).
+
+# Build 22 — acid-line helpers, snares and claps from his references, HARDSTYLE with weight
+
+- ACID-HELP-01 (TB screen, STEP): GROOVE (rhythm first: 8 grooves taken from the app's own lines; keys fill the groove's
+  steps with its accents and slides, its rests stay rests), LIVE (the first key starts the loop, every note goes straight
+  into it), FINISH IT (from the first notes: 3 takes LOOP / ROLL / SPACE written the way acid lines are built: the motif
+  repeated, the main note on the downbeats, octave jumps that slide, accents off the beat, a turnaround in the last 4
+  steps; follows the GROOVE when one is on), ACID-IFY (keeps the notes, adds accents, slides, octave jumps and rests:
+  3 takes LIGHT / MORE / HEAVY), TAKE 1-3 / KEEP / BACK, the LINE view (PanelView "line" item: pitch bars, slides as
+  ramps, accents bold, rests empty, playhead, cursor; tap = that step), and learning: every kept take and every line
+  written by hand (6+ notes, when leaving the TB screen) moves the defaults (the app's 5 acid lines: busy 0.72, accents
+  0.51, slides 0.55, octave jumps 0.27) toward his own lines (up to 70 % his), and the take he keeps most comes first.
+- SC-FORGE-01 (tools/sc_forge.js, synced by tools/patch_sc.py): every snare and clap rebuilt from layers measured on his
+  TKNVLT HT SNARE 1-4 and CLAP 1-4: a body that drops onto its note (and is driven), an octave-under thump, noise that
+  holds and is then cut by a gate, claps centred on 0.8-2 kHz, one saturator over all of it. New: SLAM, HARD, PUNCH, THUD
+  (snares), RAVE, HANDS, TIGHT, SLAP (claps), each within 2-5 dB (band envelopes, first 0.33 s) of the one it was
+  measured from. The old ones (CLASSIC, 909, 808, BREAK, CRUSH; CLASSIC, 909, 808, BIG) re-voiced the same way; RIM
+  and SNAP keep their voices. Note: the headless runner's RANDCONST makes every noise buffer silent (Math.random = 0.5);
+  render drums with SEED instead.
+- KICK-FORGE-05: HARDSTYLE drives much harder (two stages, ~3x the gain), adds the rawstyle "screech" (a tone falling
+  3.6 kHz -> 680 Hz through the hit, driven with the body and on top of it), a presence shelf, and a reverse-bass tail
+  driven square (tanh 60) with no gap after the hit; level matched to RAWSTYLE.

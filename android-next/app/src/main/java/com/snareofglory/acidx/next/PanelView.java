@@ -203,6 +203,7 @@ final class PanelView extends View {
                 case "xy": drawXY(c, it); break;
                 case "cells": drawCells(c, it); break;
                 case "wave": drawWave(c, it); break;
+                case "line": drawLine(c, it); break;
                 default: break;
             }
         }
@@ -430,6 +431,48 @@ final class PanelView extends View {
         }
     }
 
+    /** ACID-HELP-01: an acid line as it will sound, one step per column: a bar at each note's pitch (accents white and
+     *  thicker, ties joined to the note before), slides as a ramp into the next note, rests empty, octave lines at every C,
+     *  beat lines every 4 steps, the steps past the last one dimmed, the step playing lit, the write cursor outlined.
+     *  pts: [[n, accent, slide, tie] | null, ...], lo / hi: the pitch range shown. Tap = that step ("tap" with {i}). */
+    private static float yOf(double n, double lo, double hi, float top, float bot) { return bot - (float) ((n - lo) / Math.max(1, hi - lo)) * (bot - top); }
+
+    private void drawLine(Canvas c, JSONObject it) {
+        fill.setColor(0xFF0E0E12); Ui.round(c, rc.left, rc.top, rc.right, rc.bottom, Ui.dp(6), fill);
+        JSONArray pts = it.optJSONArray("pts");
+        if (pts == null || pts.length() == 0) return;
+        int n = pts.length(), hue = color(it, Ui.ACID), cur = it.optInt("cur", -1), last = Math.max(1, Math.min(n, it.optInt("last", n))), play = -1;
+        String ph = it.optString("ph", "");
+        if (!ph.isEmpty() && playhead != null) play = playhead.optInt(ph, -1);
+        double lo = it.optDouble("lo", -12), hi = it.optDouble("hi", 12);
+        float top = rc.top + Ui.dp(8), bot = rc.bottom - Ui.dp(6), cw = rc.width() / n;
+        line.setStrokeWidth(Ui.dp(1));
+        for (int k = (int) Math.ceil(lo / 12.0) * 12; k <= hi; k += 12) { float y = yOf(k, lo, hi, top, bot); line.setColor(0x26FFFFFF); c.drawLine(rc.left + Ui.dp(2), y, rc.right - Ui.dp(2), y, line); }
+        for (int i = 4; i < n; i += 4) { float x = rc.left + i * cw; line.setColor(i % 16 == 0 ? 0x40FFFFFF : 0x1CFFFFFF); c.drawLine(x, rc.top + Ui.dp(3), x, rc.bottom - Ui.dp(3), line); }
+        if (play >= 0 && play < n) { fill.setColor(0x30FFFFFF); c.drawRect(rc.left + play * cw, rc.top + Ui.dp(1), rc.left + (play + 1) * cw, rc.bottom - Ui.dp(1), fill); }
+        for (int i = 0; i < n; i++) {
+            JSONArray q = pts.optJSONArray(i);
+            if (q == null) continue;
+            boolean acc = q.optInt(1) == 1, sld = q.optInt(2) == 1, tie = q.optInt(3) == 1, past = i >= last;
+            float y = yOf(q.optDouble(0), lo, hi, top, bot), l = rc.left + i * cw + (tie ? -Ui.dp(1.5f) : Ui.dp(1.5f)), r = rc.left + (i + 1) * cw - Ui.dp(1.5f);
+            float h = acc ? Ui.dp(3.2f) : Ui.dp(2f);
+            fill.setColor(past ? Ui.alpha(hue, .22f) : acc ? 0xFFFFFFFF : hue);
+            c.drawRect(l, y - h, r, y + h, fill);
+            if (sld && i + 1 < n) {
+                JSONArray q2 = pts.optJSONArray(i + 1);
+                if (q2 != null) {
+                    float y2 = yOf(q2.optDouble(0), lo, hi, top, bot);
+                    line.setColor(past ? 0x55B98CFF : 0xFFB98CFF); line.setStrokeWidth(Ui.dp(2.2f));
+                    c.drawLine(r - Ui.dp(3), y, r + Ui.dp(4), y2, line); line.setStrokeWidth(Ui.dp(1));
+                }
+            }
+        }
+        if (last < n) { fill.setColor(0x990B0B0E); c.drawRect(rc.left + last * cw, rc.top + Ui.dp(1), rc.right - Ui.dp(1), rc.bottom - Ui.dp(1), fill); }
+        if (cur >= 0 && cur < n) { line.setColor(Ui.ACID); line.setStrokeWidth(Ui.dp(1.5f)); c.drawRect(rc.left + cur * cw + Ui.dp(1), rc.top + Ui.dp(1), rc.left + (cur + 1) * cw - Ui.dp(1), rc.bottom - Ui.dp(1), line); line.setStrokeWidth(Ui.dp(1)); }
+        String lb = it.optString("label");
+        if (!lb.isEmpty()) { txt.setColor(Ui.TEXT3); txt.setTextSize(Ui.dp(8f)); c.drawText(lb, rc.left + Ui.dp(5), rc.top + Ui.dp(9), txt); }
+    }
+
     /** a waveform: [min,max] per column, draggable marks (vocal start / chops / end), a playhead, tap to seek */
     private double[] marksOf(JSONObject it) {
         double[] live = liveMarks.get(key(it));
@@ -517,7 +560,7 @@ final class PanelView extends View {
         Touch t = new Touch();
         t.key = key(it); t.type = it.optString("t"); t.x0 = x; t.y0 = y; t.t0 = now;
         touches.put(pointer, t);
-        if (!"btn".equals(t.type) && !"cells".equals(t.type) && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+        if (!"btn".equals(t.type) && !"cells".equals(t.type) && !"line".equals(t.type) && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
         switch (t.type) {
             case "btn": {
                 pressed.add(t.key);
@@ -583,7 +626,7 @@ final class PanelView extends View {
     private void move(Touch t, float x, float y) {
         if (!t.moved && Math.hypot(x - t.x0, y - t.y0) > Ui.dp(12)) {
             t.moved = true;
-            if ("btn".equals(t.type) || "cells".equals(t.type)) { if (t.hold != null) removeCallbacks(t.hold); pressed.remove(t.key); invalidate(); }
+            if ("btn".equals(t.type) || "cells".equals(t.type) || "line".equals(t.type)) { if (t.hold != null) removeCallbacks(t.hold); pressed.remove(t.key); invalidate(); }
         }
         JSONObject it = find(t.key);
         if (it == null) return;
@@ -657,6 +700,14 @@ final class PanelView extends View {
                 if (t.mark >= 0) { if (it != null) fire(it.optString("done")); clearLive.add(t.key); }   // the marks stay where you left them until the next read
                 else if (!cancel && !t.moved && it != null && rect(it, rc) && !it.optString("seek").isEmpty())
                     fire(it.optString("seek").replace("{t}", String.format(Locale.US, "%.3f", clamp01((t.x0 - rc.left) / rc.width()) * it.optDouble("dur", 1))));
+                break;
+            case "line":
+                if (!cancel && !t.moved && it != null && rect(it, rc)) {
+                    JSONArray pts = it.optJSONArray("pts");
+                    int n = pts == null ? 0 : pts.length();
+                    int i = n == 0 ? -1 : (int) ((t.x0 - rc.left) / (rc.width() / n));
+                    if (i >= 0 && i < n) fire(it.optString("tap").replace("{i}", String.valueOf(i)));
+                }
                 break;
             case "cells":
                 if (!cancel && !t.moved && it != null && rect(it, rc)) {
