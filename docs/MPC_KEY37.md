@@ -114,3 +114,11 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
 - KICK-FORGE-05: HARDSTYLE drives much harder (two stages, ~3x the gain), adds the rawstyle "screech" (a tone falling
   3.6 kHz -> 680 Hz through the hit, driven with the body and on top of it), a presence shelf, and a reverse-bass tail
   driven square (tanh 60) with no gap after the hit; level matched to RAWSTYLE.
+
+# Build 23 — HARDSTYLE: kick, reverse bass, kick, reverse bass
+
+- KICK-FORGE-06: the reverse bass is its own event. The kick ends before the offbeat (its length follows DECAY but is
+  held to end ~25 ms before the bass), then a gap, then the reverse bass from the offbeat (half a beat) to 0.96 of the
+  beat: it comes in at about -23 dB, swells to full (about 12 dB louder by the end), its pitch zips up in the last 35 ms
+  (a kick's attack played backwards) and it is cut right before the next kick. Measured at 150 BPM: kick 0-140 ms,
+  below -39 dB from 160-200 ms, bass 200-385 ms.

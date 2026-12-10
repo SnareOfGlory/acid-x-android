@@ -1770,7 +1770,7 @@ globalThis.ACID_DRUM_MODELS={
     {id:'hardtechno',name:'HARD TECHNO',grp:'HARD',desc:'Held square-driven tone for the beat, hard techno'},
     {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Kick fused with its dark, driven rumble for the beat'},
     {id:'harder',name:'HARDER',grp:'HARD',desc:'Bright punch into a driven tail, cut at the beat'},
-    {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Screeching, heavily driven hit, then a driven reverse-bass tail into the next beat'},
+    {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Screeching, driven kick, then its own reverse bass on the offbeat: kick, bass, kick, bass'},
     {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screaming, tight distorted tail'},
     {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909'},
     {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick'}],
@@ -1863,7 +1863,7 @@ Object.assign(K,{
   // HARDER is the hard-kick recipe (EQ -> drive twice) held for the beat: its measured tail matches RAWSTYLE/HARDCORE
   //            f0  sweep sweepT tail fade   g1  pre1 Q  dB  g2  pre2  Q   dB  hard  lp    mid  dB   sub  bend
   harder:    H(46,  12,  13,    .98, .002, 22, 260, 1,  6,  8, 1100, 1.6, 6, .8,  9000, 2800, 6,   .5,  0)});
-K.hardstyle.rev={start:.09,end:.97,tau:.22,lvl:.9,from:-3,drive:60,lo:1800,hi:12000,clip:.6,shelf:[2500,4]};   // KICK-FORGE-04/05: the hit, then a reverse-bass tail
+K.hardstyle.rev={start:.5,end:.96,rise:2.3,gap:.025,lvl:.95,from:-2,zip:.035,zipTo:2.2,drive:60,lo:1500,hi:12000,clip:.4,shelf:[2500,4]};   // KICK-FORGE-04/05/06: the kick, a gap, then its own reverse bass on the offbeat
 K.hardstyle.scr={from:3600,to:680,t:.08,lvl:1.0,post:.45};K.hardstyle.shelf=[3500,9];   // KICK-FORGE-05: the screech: a tone falling 3.6 kHz -> 680 Hz driven with the body (the rawstyle 'tok'), then a presence shelf
 K.harder.beats=1;K.harder.b2=.3;K.harder.punch={k:20,b:.3,hz:1800,q:.8,lvl:2.5,hold:.045,fade:.02,duck:.35};K.rumble.sub=.4;          // tail = 0.98 of a beat (minus its fade) at DECAY 50
 const OLD={dist:'hardpunch',hard:'hardpunch'};                          // the kicks before KICK-FORGE-01 (old RUMBLE is the new one)
@@ -1979,7 +1979,9 @@ globalThis.acidKickHit=function(X){
     for(const x of o2?[o,o2]:[o]){x.start(time);x.stop(end);track(x);}
   }else{
     // ---- hard: body -> EQ -> drive -> EQ -> drive (+ hard clip) -> low-pass -> presence, clean sub under it
-    const fd=m.fadeT*Math.sqrt(D),tl=m.beats?Math.max(.05,m.tailLen*4*(X.stepDur||.107)*D-5*fd):m.tailLen*D,kp=Math.round((.25+.75*k1)*(.85+.15*HV)*20)/20;
+    // KICK-FORGE-06: with a reverse bass the kick ends before the offbeat (a gap, then the bass): kick - reverse bass - kick
+    const fd=m.fadeT*Math.sqrt(D),tl0=m.beats?Math.max(.05,m.tailLen*4*(X.stepDur||.107)*D-5*fd):m.tailLen*D,revAt=m.rev?4*(X.stepDur||.107)*m.rev.start:0,
+      tl=m.rev?Math.max(.04,Math.min(tl0,revAt-1.2*fd-m.rev.gap)):tl0,kp=Math.round((.25+.75*k1)*(.85+.15*HV)*20)/20;
     const o=osc(),n1=121,c1=new Float32Array(n1),n2=96,c2=new Float32Array(n2),tEnd=tl+5*fd;
     for(let i=0;i<n1;i++)c1[i]=fH(m,i*.0005,tl,tr);
     for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
@@ -2011,12 +2013,14 @@ globalThis.acidKickHit=function(X){
       // the body's note, driven, swells up from quiet and dull to full and bright (level and low-pass both rise after the
       // drive, so the swell isn't flattened by it), its pitch climbs back up, and it cuts right before the next beat.
       // DECAY moves where the swell starts; it always ends on the beat.
-      const R=m.rev,beat=4*(X.stepDur||.107),re=Math.max(.14,beat*R.end),rs=Math.min(re*.6,R.start/Math.min(1.5,Math.max(.5,D)));
+      // KICK-FORGE-06: its own event on the offbeat: comes in at -15 dB, swells to full, its pitch zips up in the last
+      // ~35 ms (a kick's attack played backwards) and it is cut right before the next beat
+      const R=m.rev,beat=4*(X.stepDur||.107),re=Math.max(.14,beat*R.end),rs=Math.min(re-.05,beat*R.start),tau=(re-rs)/R.rise;
       const ro=osc(),rin=gain(.9),rd=shaper(curve('rv'+R.drive,x=>Math.tanh(R.drive*x)/Math.tanh(R.drive)),'2x'),rlp=bq('lowpass',R.lo,.9),rg=gain(0),n=64,rc=new Float32Array(n);
-      for(let i=0;i<n;i++){const t=rs+(re-rs)*i/(n-1);rc[i]=R.lvl*Math.exp(-(re-t)/R.tau)*Math.min(1,i/4);}
+      for(let i=0;i<n;i++){const t=rs+(re-rs)*i/(n-1);rc[i]=R.lvl*Math.exp(-(re-t)/tau)*Math.min(1,(t-rs)/.006);}
       rg.gain.setValueAtTime(0,time+rs);rg.gain.setValueCurveAtTime(rc,time+rs+.0001,re-rs);rg.gain.linearRampToValueAtTime(0,time+re+.006);
       rlp.frequency.setValueAtTime(R.lo,time+rs);rlp.frequency.exponentialRampToValueAtTime(clampN(R.hi*Math.pow(2,T/30),1500,12000),time+re);
-      ro.frequency.setValueAtTime(m.f0*Math.pow(2,R.from/12),time+rs);ro.frequency.exponentialRampToValueAtTime(m.f0,time+re);
+      ro.frequency.setValueAtTime(m.f0*Math.pow(2,R.from/12),time+rs);ro.frequency.exponentialRampToValueAtTime(m.f0,time+re-R.zip);ro.frequency.exponentialRampToValueAtTime(m.f0*R.zipTo,time+re);
       if(R.eq){const re_=bq('peaking',R.eq[0],.7,R.eq[1]);ro.connect(rin);rin.connect(re_);re_.connect(rd);}else{ro.connect(rin);rin.connect(rd);}rd.connect(rlp);rlp.connect(rg);
       if(R.shelf){const rsh=bq('highshelf',R.shelf[0],.707,R.shelf[1]+T/10);rlp.disconnect();rlp.connect(rsh);rsh.connect(rg);}
       if(R.clip){const rp=gain(1/2),rc2=shaper(curve('rc'+R.clip,x=>(1-R.clip)*Math.tanh(2*x)+R.clip*clampN(3*x,-1,1)),'2x'),ro2=gain(1.4);rg.connect(rp);rp.connect(rc2);rc2.connect(ro2);ro2.connect(hp);}else rg.connect(hp);
