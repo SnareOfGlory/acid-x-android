@@ -272,9 +272,12 @@
     items.push(T([0, 4, 15, 1], DIR.mode === 'off' ? 'HINT flashes the moment to go to next. AUTO moves through your moments on the phrase lines and drops fills. BARS sets how long INTRO and DROP last.' : dn.txt,
       { size: DIR.mode === 'off' ? 9 : 12, hue: DIR.mode === 'off' ? DIM : ACID, wrap: true }));
     const kb = S.kickBank, act = kb.active, pk = r.pendingKick;
-    items.push(T([0, 5, 11, 1], 'KICK BANK · while playing it changes on the next beat', { size: 9.5 }));
+    // KICK-BANK-02: what the bank is, on the screen: ORIGINAL is the kick from the KICK screen; BUILD / DROP are that kick
+    // played lighter / heavier (a moment you make picks BUILD A, or DROP A for the DROP; SAVE SOUND keeps the one you choose)
+    const kmName = (ACID_DRUM_MODELS.kick.find(m => m.id === acidDrumModel('kick', S.params.drm)) || { name: 'KICK' }).name;
+    items.push(T([0, 5, 11, 1], 'KICK · ORIGINAL = ' + kmName + ' as on the KICK screen · BUILD = it lighter · DROP = it heavier', { size: 9 }));
     items.push(B([11, 5, 4, 1], 'PREVIEW', 'NATIVE.kickPreview()', { style: 'chip' }));
-    items.push(B([0, 6, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
+    items.push(B([0, 6, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { sub: kmName, on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
     ['build', 'drop'].forEach((role, ri) => kb.patches.filter(k => k.role === role).forEach((k, i) =>
       items.push(B([3 + i * 3, 6 + ri, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name, on: act === k.id, blink: pk === k.id, hue: '#ff7a45' }))));
     return { cols: 15, rows: [22, 60, 34, 38, 30, 24, 46, 46], items, live: DIR.mode !== 'off' && r.isPlaying };
@@ -602,8 +605,9 @@
     momTog(k) { MOM[k] = !MOM[k]; lset('acidx.moment' + k[0].toUpperCase() + k.slice(1), MOM[k] ? '1' : '0'); toast(k === 'rise' ? (MOM.rise ? 'RISE ON: A RISER BUILDS WHILE A MOMENT COUNTS DOWN' : 'RISE OFF') : (MOM.gap ? 'GAP ON: ONE BEAT OF SILENCE BEFORE A MOMENT LANDS' : 'GAP OFF')); momentFxSchedule(); },
     kickTap(id) {
       const r = APP.runtime, kb = APP.state.kickBank; r.bankAuditionId = id;
-      if (r.isPlaying) { r.pendingKick = id; if (r.mode === 'song') kb.followSong = false; toast(id.toUpperCase() + ' QUEUED FOR NEXT BEAT'); }
-      else { kb.active = id; run(auditionKick)(); }
+      const k = kb.patches.find(x => x.id === id), what = k ? id.toUpperCase().replace('-', ' ') + ' · ' + k.name + ': ' + k.desc : 'ORIGINAL: THE KICK FROM THE KICK SCREEN, AS YOU SET IT';
+      if (r.isPlaying) { r.pendingKick = id; if (r.mode === 'song') kb.followSong = false; toast(what + ' (NEXT BEAT)', 3200); }
+      else { kb.active = id; run(auditionKick)(); toast(what, 3200); }
       commit(false);
     },
     kickPreview() { run(auditionKick)(); },

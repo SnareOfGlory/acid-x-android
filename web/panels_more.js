@@ -127,7 +127,9 @@
   G.runT_el = () => runT(elLoadVoices);
 
   // ---------------- SAMPLES ----------------
-  N.sampleClear = t => { APP.state.sampleRefs[t] = null; APP.state.samplesMeta[t] = null; APP.runtime.samples[t] = null; commit(false); toast(t.toUpperCase() + ' IS SYNTH AGAIN'); };
+  // SAMPLE-CLEAR-01: CLEAR takes the sample off the lane; the lane plays its own sound again
+  const laneSound = t => { const L = ACID_DRUM_MODELS[t], id = L ? acidDrumModel(t, APP.state.params.drm) : null, m = L && L.find(x => x.id === id); return m ? m.name : 'ITS SYNTH'; };
+  N.sampleClear = t => { if (!APP.state.sampleRefs[t]) return toast('NO SAMPLE ON ' + t.toUpperCase()); APP.state.sampleRefs[t] = null; APP.state.samplesMeta[t] = null; APP.runtime.samples[t] = null; commit(false); toast(t.toUpperCase() + ' SAMPLE CLEARED: BACK TO ' + laneSound(t)); };
   N.sampleHear = t => runT(async () => { await ensureAudio(); engine.triggerDrum(t, { ...C.createEmptyStep(), on: true, l: { vel: 100 } }, engine.ctx.currentTime + .02, APP.state.params.drm, secondsPer16th(), APP.state.kickBank.active); });
   function samples() {
     const items = [], S = APP.state;
@@ -139,9 +141,9 @@
       items.push(T([2.2, 1 + i, 4.3, 1], has ? (miss ? '(missing) ' : '') + (m && m.name || 'sample') : 'synth', { size: 9.5, hue: has ? '#ffffff' : DIM }));
       items.push(B([6.5, 1 + i, 2, 1], 'LOAD', '@pick:sample:' + t, { style: 'chip' }));
       items.push(B([8.5, 1 + i, 1.7, 1], '▶', 'NATIVE.sampleHear(' + q(t) + ')', { style: 'chip' }));
-      items.push(B([10.2, 1 + i, 1.8, 1], 'SYNTH', 'NATIVE.sampleClear(' + q(t) + ')', { style: 'chip', dim: !has }));
+      items.push(B([10.2, 1 + i, 1.8, 1], 'CLEAR', 'NATIVE.sampleClear(' + q(t) + ')', { style: 'chip', hue: RED, dim: !has }));
     });
-    items.push(T([0, 5, 12, 1], 'WAV, MP3 or FLAC (and M4A / OGG on most phones). The file is kept on the phone and goes into SAVE PROJECT. The lane\'s pitch, decay and level knobs still work on it.', { size: 9, hue: DIM, wrap: true }));
+    items.push(T([0, 5, 12, 1], 'WAV, MP3 or FLAC (and M4A / OGG on most phones). The file is kept on the phone and goes into SAVE PROJECT. The lane\'s pitch, decay and level knobs still work on it. CLEAR takes it off the lane and the lane plays its own sound again.', { size: 9, hue: DIM, wrap: true }));
     return { cols: 12, rows: [36, 44, 44, 44, 44, 52], items };
   }
 
@@ -152,6 +154,12 @@
     items.push(T([0, 0, 9, 1], 'KICK · tap one to hear it and use it', { size: 11, hue: TRACK_HUE.kick }));
     items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
     let r = 1;
+    if (APP.state.sampleRefs.kick) {   // SAMPLE-CLEAR-01: a sample on the kick lane plays instead of any of these
+      const nm = (APP.state.samplesMeta.kick && APP.state.samplesMeta.kick.name) || 'a sample';
+      items.push(T([0, r, 8.5, 1], 'The kick lane is playing ' + nm + ', not these kicks.', { size: 9.5, hue: '#ffffff', wrap: true }));
+      items.push(B([8.5, r, 3.5, 1], 'CLEAR SAMPLE', 'NATIVE.sampleClear("kick")', { style: 'chip', hue: RED }));
+      rows.push(44); r++;
+    }
     for (const g of [...new Set(L.map(m => m.grp))]) {
       items.push(T([0, r, 12, 1], g, { size: 9.5, hue: DIM })); rows.push(22); r++;
       const ms = L.filter(m => m.grp === g);
@@ -160,7 +168,7 @@
       r += Math.ceil(ms.length / 3);
     }
     const m = L.find(x => x.id === cur) || L[0];
-    items.push(T([0, r, 12, 1], m.name + ' · ' + m.desc + '. TUNE, DECAY, TONE, PUNCH and TRANS on the KICK knobs still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(46);
+    items.push(T([0, r, 12, 1], m.name + ' · ' + m.desc + '. PITCH, DECAY, TONE and PUNCH on the kick lane still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(46);
     return { cols: 12, rows, items };
   }
 

@@ -122,3 +122,23 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   beat: it comes in at about -23 dB, swells to full (about 12 dB louder by the end), its pitch zips up in the last 35 ms
   (a kick's attack played backwards) and it is cut right before the next kick. Measured at 150 BPM: kick 0-140 ms,
   below -39 dB from 160-200 ms, bass 200-385 ms.
+
+# Build 24 — kicks keep their sound when pitched, the kick bank explained, samples can be cleared
+
+- KICK-FORGE-08 (the main cause): an oversampled waveshaper delays what goes through it (measured in the phone's engine:
+  128 samples = 2.7 ms per '2x' stage, 4 ms for '4x'). Each kick's clean sub skipped the shapers its driven body went
+  through, so sub and body lined up at one pitch and cancelled at another: on the lane PITCH knob HARDER lost 7.8 dB at
+  +12 (body alone and sub alone each kept their level; together -1.4 dB instead of +5.7), RAWSTYLE 3.5, GABBER 3.9.
+  Every layer that skips shapers now goes through as many straight-line ones (sub, punch, screech, reverse-bass sub;
+  sustained and layered kicks too), so the layers stay lined up at any pitch, in any engine. Kick levels at their own
+  pitch re-matched to build 23 within 0.7 dB.
+- KICK-FORGE-07: the filters that shape a kick follow its pitch (body filters with the note, brightness filters half as
+  far, the low cut only downward). Pitched down an octave the kicks lost 5 dB on average (up to 10) and their shape moved
+  9.3 dB on average from the same kick moved down; now -0.4 dB and 5.2 dB. All 19 kicks x 7 pitches measured.
+- KICK-BANK-02: BUILD A-D / DROP A-D are the KICK screen's kick played lighter / heavier. Their TUNE values were from the
+  kick before the kick types (50 = normal), so they played every kick 2.5-10 semitones high (HARDSTYLE on DROP A: 62 Hz
+  instead of 49 Hz). They keep the kick's own note now (TICK +1, SUBSTORM -1 semitone); unedited saved banks move to
+  the new values. Their DRIVE now reaches every kick type (it only reached the layered kicks). build-B is named WOOD
+  (was "0.6"). The LOOPS screen says what ORIGINAL / BUILD / DROP are; tapping one shows its name and what it does.
+- SAMPLE-CLEAR-01: a drum lane playing a loaded sample shows "♪ name" on JAM (tap: SAMPLES); the SAMPLES sheet's clear
+  is CLEAR (it was labelled SYNTH); the KICK sheet says when a kick sample is playing instead and has CLEAR SAMPLE.

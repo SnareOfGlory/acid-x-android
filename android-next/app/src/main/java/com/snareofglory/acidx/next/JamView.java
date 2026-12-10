@@ -74,8 +74,10 @@ final class JamView extends View {
             name.setColor(muted ? Ui.TEXT3 : hue);
             c.drawText(Ui.name(t), Ui.dp(9), y0 + Ui.dp(17), name);
             if (Ui.isDrum(t)) {
-                small.setColor(hue);
-                c.drawText(modelName(drm, models, t) + " ›", Ui.dp(9), y0 + Ui.dp(31), small);
+                // SAMPLE-CLEAR-01: a lane playing a loaded sample says so (tap it for SAMPLES, where CLEAR is)
+                String smp = sampleName(t);
+                small.setColor(smp.isEmpty() ? hue : 0xFFFFFFFF);
+                c.drawText(smp.isEmpty() ? modelName(drm, models, t) + " ›" : "♪ " + (smp.length() > 9 ? smp.substring(0, 9) + "…" : smp) + " ›", Ui.dp(9), y0 + Ui.dp(31), small);
             }
             // M / S
             float mb = y1 - Ui.dp(4), mt = mb - Ui.dp(20);
@@ -111,6 +113,12 @@ final class JamView extends View {
         Ui.center(c, s, (l + r) / 2f, (t + b) / 2f, ms);
     }
 
+    /** the name of the sample loaded on drum lane t, or "" when it plays its synth sound */
+    private String sampleName(String t) {
+        JSONObject sm = jam == null ? null : jam.optJSONObject("samples");
+        return sm == null ? "" : sm.optString(t, "");
+    }
+
     static String modelName(JSONObject drm, JSONObject models, String t) {
         String id = drm == null ? "classic" : drm.optJSONObject(t) == null ? "classic" : drm.optJSONObject(t).optString("model", "classic");
         JSONArray l = models == null ? null : models.optJSONArray(t);
@@ -144,7 +152,8 @@ final class JamView extends View {
                 if (x < Ui.dp(38)) host.action("NATIVE.mute(" + Core.s(t) + ")");
                 else host.action("NATIVE.solo(" + Core.s(t) + ")");
             } else if (Ui.isDrum(t) && y > y0 + Ui.dp(20)) {
-                if (t.equals("kick")) host.local("sheet:kicks");   // sixteen kicks: pick from a sheet, not by stepping
+                if (!sampleName(t).isEmpty()) host.local("sheet:samples");   // SAMPLE-CLEAR-01: on a sample: where it is cleared
+                else if (t.equals("kick")) host.local("sheet:kicks");   // sixteen kicks: pick from a sheet, not by stepping
                 else host.action("NATIVE.call('drumModelStep'," + Core.s(t) + ",1)");
             } else host.selectLane(t);
             return;
