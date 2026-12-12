@@ -171,7 +171,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String grab(int i, boolean on) { return "NATIVE.knobGrab(" + Core.s(lane) + "," + i + "," + on + ")"; }
     };
     private final KnobsView.Binding fxBinding = new KnobsView.Binding() {
-        @Override public String title() { return "SOUND  ·  ECHO, SPACE, RAVE CHAIN"; }
+        @Override public String title() { return "SOUND  ·  303 + TB 2 EFFECTS, MIX GLUE, MASTER"; }
         @Override public int hue() { return Ui.ACID; }
         @Override public String query() { return "NATIVE.fxKnobs()"; }
         @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setFx(" + Core.s(k.optString("key")) + "," + v + ")"; }
@@ -262,6 +262,18 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         fxKnobs = new KnobsView(this, this, fxBinding);
         fxKnobs.cols = 4;
         box.addView(fxKnobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(230)));
+        // TRACE FX-LABEL-01: what each knob does and what it reaches
+        TextView fxNote = new TextView(this);
+        fxNote.setText("303 ECHO, SPACE and RAVE work on the 303 and TB 2 only (each drum has its own ECHO and SPACE in MIX).\n"
+                + "ECHO: how much goes into the echo  ·  FDBK: how long the echoes keep repeating\n"
+                + "SPACE: how much goes into the reverb  ·  SIZE: how long the reverb rings\n"
+                + "RAVE: distortion on the 303s, gritty from about 50 up\n"
+                + "GLUE: squeezes the whole mix together (denser, same volume)  ·  MASTER: output volume");
+        fxNote.setTextColor(Ui.TEXT2);
+        fxNote.setTextSize(11f);
+        fxNote.setLineSpacing(0, 1.15f);
+        fxNote.setPadding((int) Ui.dp(14), 0, (int) Ui.dp(14), (int) Ui.dp(10));
+        box.addView(fxNote);
         menuButtons = new MenuButtons(this);
         saw1 = new MenuButtons.Btn("SAW", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','sawtooth')"));
         sqr1 = new MenuButtons.Btn("SQUARE", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','square')"));

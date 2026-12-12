@@ -210,3 +210,22 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   reset that channel); the other instruments stay along the top, faded ("ghost", PanelView), tap one to switch; ALL or
   tapping the open one goes back. MASTER opens the master fader, leveling, dry all, mute timing, reset all. The
   all-values table is still there (ALL VALUES).
+
+# Build 29 — the SOUND knobs (⋮ menu)
+
+What each reaches: 303 ECHO, 303 SPACE and 303 RAVE work on the 303 and TB 2 only (drums have their own ECHO and SPACE
+in MIX); ECHO FDBK and SPACE SIZE shape the shared echo and reverb (everything sent to them); MIX GLUE and MASTER act
+on the whole mix. The sheet now says so under the knobs, and the labels carry it (FX-LABEL-01).
+- ECHO-02: FDBK 100 was a feedback of exactly 1.0: the echo never died (-16 dB, still -23.5 dB 10 s after the music
+  stopped). Up to 50 it is as before, then it rises to 0.85 (FDBK 100 now fades ~4.6 dB/s). Each repeat now loses some
+  top (4.8 kHz) and bottom (140 Hz), like tape, so the repeats darken and thin as they fade (they went round unfiltered).
+- SPACE-02: SPACE at 100 was ~-10 dB under the dry 303. Now on a curve: 50 = -10.5 dB, 70 = -7, 100 = -3.5 (wet).
+- RAVE-02: RAVE was barely audible (0 to 100 moved the 303's tone and level under 2 dB) and its curve covered only +-1.
+  The 1 kHz squelch is now pushed into the shaper (+9 dB at 100, taken back out after it), the curve covers +-4 and gets
+  much harder above ~40, the fizz is rounded off at 9 kHz, level held within 0.6 dB. RAVE 35 (the default) is about as
+  before; 70: 2-6 kHz +4 dB, over 6 kHz +9 dB; 100: +6 / +14. RAVE 0 passes through untouched.
+- GLUE-02: in STEADY leveling GLUE held only a quiet signal's gain, so it turned the groove down (-4 dB at 100, crest
+  10 -> 14 dB as the limiter let go): it sounded like a volume knob. STEADY now also gives back what the compression takes
+  from a typical groove: the default groove stays within 0.4 dB from GLUE 0 to 100 while its short-term loudness swing
+  narrows 12.9 -> 11.4 dB (denser). GLUE 35 is unchanged (byte parity test).
+- SIZE (reverb 1.6-6 s) and MASTER measured fine; unchanged.

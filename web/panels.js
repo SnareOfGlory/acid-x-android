@@ -125,11 +125,19 @@
     return Math.pow(1 / y, .6);
   }
   const glueRefGain = glueMakeup(GLUE_REF) * glueLegacyTrim(GLUE_REF);
+  // TRACE GLUE-02: holding only the quiet-signal gain steady, GLUE turned the groove down (-4 dB at 100 on the default
+  // groove, crest 10 -> 14 dB as the limiter let go): it sounded like a volume knob. Steady now also gives back what the
+  // compression takes from a typical groove (measured on the default groove, dB vs GLUE 35), so GLUE changes density, not level.
+  const GLUE_LOUD = [[0, -.1], [10, -.1], [20, -.08], [35, 0], [50, .6], [65, 1.6], [80, 2.9], [100, 4.8]];
+  function glueLoud(gl) {
+    for (let i = 1; i < GLUE_LOUD.length; i++) { const [x1, y1] = GLUE_LOUD[i], [x0, y0] = GLUE_LOUD[i - 1]; if (gl <= x1) return y0 + (y1 - y0) * (gl - x0) / (x1 - x0); }
+    return GLUE_LOUD[GLUE_LOUD.length - 1][1];
+  }
   let lastGlue = NaN, lastTrim = 1;
   function glueSteadyTrim(gl) {
     gl = Number.isFinite(gl) ? Math.max(0, Math.min(100, gl)) : GLUE_REF;
     if (gl === GLUE_REF) return glueLegacyTrim(gl);
-    if (lastGlue !== gl) { lastGlue = gl; lastTrim = glueRefGain / glueMakeup(gl); }
+    if (lastGlue !== gl) { lastGlue = gl; lastTrim = glueRefGain / glueMakeup(gl) * Math.pow(10, glueLoud(gl) / 20); }
     return lastTrim;
   }
   const originalApplyRave = engine.applyRave;

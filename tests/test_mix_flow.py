@@ -78,16 +78,19 @@ with tempfile.TemporaryDirectory() as td:
     run(folder, "panel", .1, DUMP=str(dump) + "=" + panel_check)
     assert json.loads(dump.read_text()) == {"ok": True, "cells": 55}
     print("PASS: shared mixer state, real defaults, fixed grid, explicit routing, range checks, reset and mode persistence")
-    steady = run(folder, "steady", 4, EXPRS=quiet, AT=actions)
-    classic = run(folder, "classic", 4, EXPRS=quiet+";;NATIVE.mixLevelToggle()", AT=actions)
-    windows = [(1.0,1.4),(2.2,2.6),(3.5,3.9)]
+    # TRACE GLUE-02: STEADY keeps the real groove's level as GLUE moves (it used to hold only a quiet tone, so the groove fell 4 dB at 100).
+    groove_actions = "3:NATIVE.setFx('glue',35)|6:NATIVE.setFx('glue',100)"
+    steady = run(folder, "steady", 9, EXPRS="APP.state.params.fx.glue=0", AT=groove_actions)
+    classic = run(folder, "classic", 9, EXPRS="APP.state.params.fx.glue=0;;NATIVE.mixLevelToggle()", AT=groove_actions)
+    windows = [(1.2,3.0),(4.2,6.0),(7.2,9.0)]
     sv, cv = ([rms(p, a, b) for a,b in windows] for p in (steady, classic))
-    assert min(sv + cv) > 20, (sv, cv)
+    assert min(sv + cv) > 100, (sv, cv)
     steady_spread = 20*math.log10(max(sv)/min(sv))
     classic_spread = 20*math.log10(max(cv)/min(cv))
-    assert steady_spread < .35 and classic_spread > 1.5, (steady_spread, classic_spread, sv, cv)
+    d100 = lambda v: abs(20*math.log10(v[2]/v[1]))
+    assert steady_spread < 1.0 and d100(sv) < d100(cv), (steady_spread, classic_spread, sv, cv)   # GLUE 35 -> 100 moves the level less in STEADY
     assert abs(20*math.log10(sv[1]/cv[1])) < .05, (sv, cv)
-    print(f"PASS: real DSP low-level GLUE 0/35/100 spread: steady {steady_spread:.3f} dB; classic {classic_spread:.3f} dB")
+    print(f"PASS: real-groove level across GLUE 0/35/100: steady {steady_spread:.3f} dB; classic {classic_spread:.3f} dB")
     default = "APP.state.params.fx.glue=35"
     a = run(folder, "ref-steady", 3, EXPRS=default)
     b = run(folder, "ref-classic", 3, EXPRS=default+";;NATIVE.mixLevelToggle()")

@@ -81,7 +81,8 @@
     /* the menu's sound knobs (send FX + the rave chain + master) */
     fxKnobs() {
       const f = APP.state.params.fx, D = { delay: 0, verb: 0, rave: 35, fb: 50, size: 50, glue: 35, vol: 70 };
-      return [['delay', 'ECHO'], ['verb', 'SPACE'], ['rave', 'RAVE'], ['fb', 'FDBK'], ['size', 'SIZE'], ['glue', 'GLUE'], ['vol', 'MASTER']]
+      // TRACE FX-LABEL-01: the labels say what each knob reaches (ECHO / SPACE / RAVE: the 303 and TB 2; GLUE and MASTER: the whole mix)
+      return [['delay', '303 ECHO'], ['verb', '303 SPACE'], ['rave', '303 RAVE'], ['fb', 'ECHO FDBK'], ['size', 'SPACE SIZE'], ['glue', 'MIX GLUE'], ['vol', 'MASTER']]
         .map(([k, l]) => ({ key: k, label: l, min: 0, max: 100, def: D[k], value: f[k] ?? D[k], text: String(Math.round(f[k] ?? D[k])) }));
     },
     setFx(k, v) { APP.state.params.fx[k] = Math.round(Math.max(0, Math.min(100, v))); if (engine.ctx) engine.updateParams(); },
