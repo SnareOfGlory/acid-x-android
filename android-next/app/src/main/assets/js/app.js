@@ -15,10 +15,10 @@ globalThis.ACID_DRUM_MODELS={
     {id:'deep',name:'DEEP',grp:'CLUB',desc:'Soft and low, roomy'},
     {id:'house',name:'HOUSE',grp:'CLUB',desc:'Tight, warm, small room'},
     {id:'techno',name:'TECHNO',grp:'CLUB',desc:'Tight kick with a rumble tail'},
-    {id:'industrial',name:'INDUSTRIAL',grp:'CLUB',desc:'Low, driven kick, heavy dark rumble'},
+    {id:'industrial',name:'INDUSTRIAL',grp:'CLUB',desc:'Distorted noise attack, long drop into the sub, cut at the beat'},
     {id:'hardpunch',name:'HARD PUNCH',grp:'CLUB',desc:'Hard driven knock over a heavy sub'},
     {id:'hardtechno',name:'HARD TECHNO',grp:'HARD',desc:'Held square-driven tone for the beat, hard techno'},
-    {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Kick fused with its dark, driven rumble for the beat'},
+    {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Click on top, dark held body, then its rumble rolls on'},
     {id:'harder',name:'HARDER',grp:'HARD',desc:'Bright punch into a driven tail, cut at the beat'},
     {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Screeching, driven kick, then its own reverse bass on the offbeat: kick, bass, kick, bass'},
     {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screech punch, then a long driven tail (F#)'},
@@ -86,18 +86,18 @@ const K={
   deep:      L(41.2,  2.6, 5,  .40, 12, .320, 1.8, .15, 1.0, 'round',  3,   110, 1600, .25, .050, 1.4, 'room',  .35,  -3,  -2,  1.1),
   house:     L(55,    2.2, 4,  .35,  8, .150, 1.8, .10, 1.3, 'round',  3,   120, 2200, .55, .040, 1.3, 'room',  .20,  -3,   1,  1.3),
   techno:    L(51.9,  3.5, 3,  .40,  8, .100, 2.4, .10, 1.5, 'thud',   7,   140, 2600, .85, .045, 1.3, 'rumble',.24,  -3,  1.5, 2.0),
-  industrial:L(41.2, 4.4, 4,  .60, 12, .200, 2.0, 0,   4.5, 'hard',   7,   160, 2400, .90, .110, 1.4, 'rumble',.36,  -1,  -.5, 3.0),
   hardpunch: L(51.9,  6.0, 5,  .55, 11, .220, 2.5, 0,   2.0, 'clip',  14,   160, 2400, .80, .200, 1.6, 'dry',    0,    0,   3,  3.0),
   //            f0    sweep sweepT tail fade  g1  pre1 Q   dB  g2  pre2  Q   dB  hard  lp    mid   dB   sub  bend
   hardstyle: H(49,    6,    12,   .13, .03, 30, 180, .8,  6, 24, 1800, 1.2, 6, .65,11000, 2600, 4.0, .45,  0),
   rawstyle:  H(46.25, 2,     8,  1.3, .02, 12, 140, .8,  6,  1, 2600, 1.0, 3,  0, 15000, 1100, 2.0, .50,  0),
+  industrial:H(45,    6,    80, 1.18, .015, 8,  95, .9,  9,  4, 2000,  .7, 6, .3,  6000,  300, 4.0, .30,  0),
   rawscreech:H(46.25, 2,     8,  1.3, .02, 14, 140, .8,  6,  1, 3200, 1.0, 3,  0, 16000, 1200, 2.0, .50,  0),
   fakedrop:  H(49,    2,     8,  1.3, .02, 12, 150, .8,  5,  1, 3000, 1.0, 3,  0, 15000, 1000, 2.0, .50,  0),
   gabber:    H(49,   10,    12,   .26, .12, 40, 180, .7,  4,  6,  600, .9,  3,  1,  3800, 1200, 1.0, .55,  0),
   hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
 };
 // level of each kick, measured at the default knobs: every kick hits as loud as the old CLASSIC (RMS of its first 100 ms)
-const KG={rawscreech:0.6,fakedrop:0.6,hardtechno:0.55,rumble:0.474,harder:0.822,classic:0.575,dnbpunch:0.686,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.522,hardpunch:0.539,hardstyle:0.6,rawstyle:0.641,gabber:0.617,hardcore:0.595};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
+const KG={rawscreech:0.6,fakedrop:0.6,hardtechno:0.55,rumble:0.43,harder:0.822,classic:0.575,dnbpunch:0.686,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.58,hardpunch:0.539,hardstyle:0.6,rawstyle:0.641,gabber:0.617,hardcore:0.595};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
 // TRACE KICK-FORGE-02: hard techno, rumble and harder kicks, measured from the reference samples he sent (8 hardcore
 // techno kicks, 9 rumble kicks at 140, one harder kick at 160): a tone held at full level for most of a beat (the
 // length follows the tempo), the pitch drop copied from the references (multiples of the note, every 2 ms for 200 ms),
@@ -113,7 +113,7 @@ const S=(note,pt,hold,fade,shape,k,b,shelf,lp,rumble,knock)=>({sus:1,note,pt,hol
 Object.assign(K,{
   //                 note  pitch        hold  fade  shape   k   b     shelf       lp     rumble            knock
   hardtechno:S(53.8, 'hardtechno', .92, .12, 'clip',  60, 1.2, [300,-6],  16000, null,             null),
-  rumble:    S(48.7, 'rumble',     .95, .025,'tanh',  2.2,.35, null,        240,  {mix:.8,rt:.7,duck:.09},{lvl:4,hp:500,t:.012}),
+  rumble:    S(48.7, 'rumble',    1.0,  .025,'tanh',  2.4,1.4, null,        100,  {mix:.8,rt:2.2,duck:.09,tail:{lvl:.8,drive:3,lp:110,len:1.05,k:1.7}},{lvl:4,hp:500,t:.012}),
   // HARDER is the hard-kick recipe (EQ -> drive twice) held for the beat: its measured tail matches RAWSTYLE/HARDCORE
   //            f0  sweep sweepT tail fade   g1  pre1 Q  dB  g2  pre2  Q   dB  hard  lp    mid  dB   sub  bend
   harder:    H(46,  12,  13,    .98, .002, 22, 260, 1,  6,  8, 1100, 1.6, 6, .8,  9000, 2800, 6,   .5,  0)});
@@ -127,6 +127,14 @@ K.hardstyle.rev={start:.5,end:.96,rise:2.3,gap:.025,lvl:.95,from:-2,zip:.035,zip
  * under it. */
 K.rawstyle.scr={from:1900,to:760,t:.03,lvl:2.0,post:.55,end:.37,duck:.12,grit:1.4};K.rawstyle.b2=.12;K.rawstyle.tin=.17;K.rawstyle.comb={hp:700,lvl:.16,shelf:[4500,11]};K.rawstyle.beats=1;K.rawstyle.shelf=[3000,3];
 K.rawscreech.scr={from:2800,to:1140,t:.015,lvl:2.2,post:.65,end:.40,duck:.1,grit:1.6};K.rawscreech.b2=.08;K.rawscreech.tin=.17;K.rawscreech.comb={hp:800,lvl:.2,shelf:[4500,11]};K.rawscreech.beats=1;K.rawscreech.shelf=[3500,5];
+/* KICK-FORGE-10 (build 26): INDUSTRIAL and RUMBLE measured from his references.
+ * INDUSTRIAL (his TKNVLT industrial kicks): for the first ~150 ms the noise is the sound (the low end 15-25 dB
+ * down), while a long pitch drop (x6, 80 ms) falls into the sub; then the noise drops ~15 dB under a sub-heavy body,
+ * cut at ~1 beat. The noise has its own drive beside the body (noise.post/out/dip), so it stays a continuous wall.
+ * RUMBLE (his BOS rumble kicks): a bright click (gone in ~60-100 ms), a dark held body (100 Hz strong, 400 Hz ~30 dB
+ * down) for one beat, then its rumble carries on, dark and driven, ~5-25 dB down to ~1.1 s (tail, rt 2.2). */
+K.industrial.beats=1;K.industrial.b2=.35;K.industrial.noise={lvl:1.2,hp:150,lp:4500,post:4,out:.85,dip:[.14,-15,.05]};K.industrial.punch={k:16,b:.2,hz:2200,q:.6,lvl:1.6,hold:.07,fade:.05,duck:.15};K.industrial.shelf=[4000,-3];
+K.rumble.click={hp:700,lvl:3.6,t:.022};
 K.fakedrop.scr={from:1700,to:1000,t:.05,lvl:2.0,post:.55,end:.40,duck:.12,grit:1.4};K.fakedrop.beats=1;K.fakedrop.tin=.15;K.fakedrop.comb={hp:900,lvl:.2,shelf:[4000,10]};K.fakedrop.shelf=[2800,5];
 K.hardstyle.scr={from:3600,to:680,t:.08,lvl:1.0,post:.45};K.hardstyle.shelf=[3500,9];   // KICK-FORGE-05: the screech: a tone falling 3.6 kHz -> 680 Hz driven with the body (the rawstyle 'tok'), then a presence shelf
 K.harder.beats=1;K.harder.b2=.3;K.harder.punch={k:20,b:.3,hz:1800,q:.8,lvl:2.5,hold:.045,fade:.02,duck:.35};K.rumble.sub=.4;          // tail = 0.98 of a beat (minus its fade) at DECAY 50
@@ -216,7 +224,7 @@ globalThis.acidKickHit=function(X){
   let end;
   if(m.sus){
     // ---- sustained (KICK-FORGE-02): held tone -> [+ its reverb] -> drive -> low-pass -> gate at the end of the hold
-    const beat=4*(X.stepDur||.107),hold=clampN(m.hold*beat*D,.06,2.5),R=4,o=osc(),tbl=PT[m.pt],fc=new Float32Array(tbl.length);
+    const beat=4*(X.stepDur||.107),hold=clampN(m.hold*beat*D,.06,2.5),R=4,o=osc(),tbl=PT[m.pt],fc=new Float32Array(tbl.length);let rTail=0;
     for(let i=0;i<tbl.length;i++)fc[i]=m.note*(1+(tbl[i]-1)*tr);
     o.frequency.setValueCurveAtTime(fc,time,.2);
     const pre=gain(0);pre.gain.setValueAtTime(0,time);pre.gain.linearRampToValueAtTime(1,time+.001);o.connect(pre);
@@ -224,7 +232,12 @@ globalThis.acidKickHit=function(X){
     if(m.rumble){const U=m.rumble,cv=node(()=>{const c=ctx.createConvolver();c.normalize=false;c.buffer=rumbleIR(ctx,U.rt);return c;}),rg=gain(0),n=40,rc=new Float32Array(n);
       // the reverb is ducked under the hit and swells in after it (1 - e^-(t/duck)^2), as a rumble is sidechained to its kick
       for(let i=0;i<n;i++){const t=i/(n-1)*4*U.duck;rc[i]=U.mix*(1-Math.exp(-Math.pow(t/U.duck,2)));}
-      rg.gain.setValueCurveAtTime(rc,time,4*U.duck);if(U.lp){const sl=bq('lowpass',KT(U.lp),.707);pre.connect(sl);sl.connect(cv);}else pre.connect(cv);cv.connect(rg);rg.connect(into);}
+      rg.gain.setValueCurveAtTime(rc,time,4*U.duck);if(U.lp){const sl=bq('lowpass',KT(U.lp),.707);pre.connect(sl);sl.connect(cv);}else pre.connect(cv);cv.connect(rg);rg.connect(into);
+      if(U.tail){// KICK-FORGE-10: after the hold the rumble carries on by itself, driven and dark, past the gate
+        const UT=U.tail,ts=shaper(curve('rt'+UT.drive,x=>Math.tanh(UT.drive*x)/Math.tanh(UT.drive)),'2x'),tlp=bq('lowpass',KT(UT.lp),.707),tlp2=bq('lowpass',KT(UT.lp)*1.4,.6),tg=gain(0),tn=48,tc=new Float32Array(tn);
+        for(let i=0;i<tn;i++)tc[i]=UT.lvl*U.mix*Math.exp(-(UT.k||3.45)*i/(tn-1))*Math.min(1,i/2);tc[tn-1]=0;   // -30 dB by the end (k 3.45; RUMBLE's 2.1 = -18 dB, then the cut)
+        tg.gain.setValueAtTime(0,time);tg.gain.setValueAtTime(0,time+hold);tg.gain.setValueCurveAtTime(tc,time+hold+.0001,UT.len);
+        const tpre=gain(1/R);cv.connect(tpre);tpre.connect(ts);ts.connect(tlp);tlp.connect(tlp2);tlp2.connect(tg);tg.connect(hp);rTail=UT.len;}}
     const kd=Math.round(m.k*(.8+.2*HV)*(.7+.3*k1)*DRV*20)/20,clip=m.shape==='clip',sh=shaper(curve('s'+m.shape+kd+'|'+m.b,clip?x=>clampN(kd*R*x+m.b,-1,1)-clampN(m.b,-1,1):x=>Math.tanh(kd*R*x+m.b)-Math.tanh(m.b)),'2x');into.connect(sh);
     let tone_=sh;if(m.shelf){const hs=bq('highshelf',KS(m.shelf[0]),.707,m.shelf[1]);sh.connect(hs);tone_=hs;}
     const lp=bq('lowpass',clampN(KS(m.lp)*Math.pow(2,T/30),120,18000),.707),gate=gain(1),fd=Math.max(.006,m.fade),gc=new Float32Array(32);
@@ -234,7 +247,11 @@ globalThis.acidKickHit=function(X){
     if(m.sub){const sl=bq('lowpass',KT(90),.707),sg=gain(m.sub);align(pre,1).connect(sl);sl.connect(sg);sg.connect(gate);}   // clean weight under the drive
     if(m.knock){const kh=bq('highpass',KT(m.knock.hp),.707),ke=gain(0),n=24,kc=new Float32Array(n);for(let i=0;i<n;i++)kc[i]=m.knock.lvl*k1*Math.exp(-5*i/(n-1));kc[n-1]=0;
       ke.gain.setValueCurveAtTime(kc,time,m.knock.t*5);sh.connect(kh);kh.connect(ke);ke.connect(hp);}
-    end=time+hold+fd+.02;o.start(time);o.stop(end);track(o);
+    if(m.click){// KICK-FORGE-10: a bright click on top (RUMBLE)
+      const C_=m.click,cs_=ctx.createBufferSource(),ch_=bq('highpass',KS(C_.hp),.7),ce=gain(0),cn=24,cc=new Float32Array(cn);cs_.buffer=kickNoise(ctx);
+      for(let i=0;i<cn;i++)cc[i]=C_.lvl*(.5+.5*HV)*k1*Math.exp(-6.9*i/(cn-1));cc[cn-1]=0;ce.gain.setValueCurveAtTime(cc,time,C_.t*4);
+      cs_.connect(ch_);ch_.connect(ce);ce.connect(hp);cs_.start(time,Math.random()*.5);cs_.stop(time+C_.t*4+.01);track(cs_);}
+    const oEnd=time+hold+fd+.02;end=oEnd+rTail;o.start(time);o.stop(oEnd);track(o);
   }else if(!m.hard){
     // ---- layered: weight + punch from one pitch-dropping sine
     const o=osc(),o2=m.sub2>0?osc():null;
@@ -286,6 +303,14 @@ globalThis.acidKickHit=function(X){
         ns.connect(nh);nh.connect(ng);ng.connect(vg);ns.start(time,Math.random()*.5);ns.stop(time+SW+.02);track(ns);}
       if(S.post){const sd=shaper(curve('sp3',x=>Math.tanh(3*x)/Math.tanh(3)),'2x'),sp=gain(S.post*(.6+.4*HV)),sh2=bq('highpass',KT(400),.7);sg.connect(sd);align(sd,1).connect(sh2);sh2.connect(sp);sp.connect(hp);}   // and on top, driven on its own
       so.start(time);so.stop(time+tEnd+.01);track(so);}
+    if(m.noise){// KICK-FORGE-10: noise into the drive for the whole note (INDUSTRIAL): it rides on the body and fills everything
+      const N_=m.noise,ns=ctx.createBufferSource(),nh=bq('highpass',KS(N_.hp),.7),nlp=bq('lowpass',KS(N_.lp||18000),.5),ng=gain(0),nl=N_.lvl*(.6+.4*HV);ns.buffer=kickNoise(ctx);ns.loop=true;
+      ng.gain.setValueAtTime(0,time);ng.gain.linearRampToValueAtTime(nl,time+.002);ng.gain.setValueAtTime(nl,time+tl);ng.gain.setValueCurveAtTime(ec.map(v=>v*nl),time+tl+.0001,5*fd);
+      ns.connect(nh);nh.connect(nlp);nlp.connect(ng);
+      const dg=gain(1);if(N_.dip){const d0=time+N_.dip[0];dg.gain.setValueAtTime(1,d0);dg.gain.linearRampToValueAtTime(Math.pow(10,N_.dip[1]/20),d0+(N_.dip[2]||.04));}   // loud through the attack, then down under the body
+      if(N_.post){const nd=shaper(curve('nd'+N_.post,x=>Math.tanh(N_.post*x)/Math.tanh(N_.post)),'2x'),ny=gain(N_.out||.5);ng.connect(nd);nd.connect(ny);ny.connect(dg);dg.connect(hp);}   // its own drive, beside the body: a continuous noise wall
+      else{ng.connect(dg);dg.connect(vg);}
+      ns.start(time,Math.random()*.5);ns.stop(time+tl+5*fd+.02);track(ns);}
     o.connect(env);env.connect(vg);vg.connect(e1);e1.connect(p1);p1.connect(s1);s1.connect(e2);e2.connect(p2);p2.connect(s2);s2.connect(lp);lp.connect(mid);if(m.shelf){const sh=bq('highshelf',KS(m.shelf[0]),.707,m.shelf[1]+T/10);mid.connect(sh);sh.connect(bodyG);}else mid.connect(bodyG);bodyG.connect(hp);
     const sl=bq('lowpass',KT(90),.707),senv=gain(0);senv.gain.setValueAtTime(0,time);senv.gain.linearRampToValueAtTime(m.subLvl*PD,time+.001);if(SW)senv.gain.exponentialRampToValueAtTime(m.subLvl,time+PT_);else if(m.punch)senv.gain.linearRampToValueAtTime(m.subLvl,time+PT_);senv.gain.setValueAtTime(m.subLvl,time+tl);
     senv.gain.setValueCurveAtTime(ec.map(v=>v*m.subLvl),time+tl+.0001,5*fd);align(o,2).connect(sl);sl.connect(senv);senv.connect(hp);

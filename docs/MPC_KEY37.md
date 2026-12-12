@@ -156,3 +156,17 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   semitones up), so the kick picked on the KICK screen was never heard as itself. A fresh start is ORIGINAL; a saved
   bank still on BUILD A moves to ORIGINAL once (kickBank.v = 2); moments keep their own kick.
   Note for measurements: headless renders before this also played BUILD A unless the bank was set to ORIGINAL.
+
+# Build 26 — INDUSTRIAL and RUMBLE from his references, app name
+
+- KICK-FORGE-10: INDUSTRIAL rebuilt from his TKNVLT industrial kicks (155 BPM): for the first ~150 ms driven noise is
+  the sound (the low end 15-25 dB down) while a long pitch drop falls into the sub; then the noise drops ~15 dB under a
+  sub-heavy body, cut at ~1 beat (~400 ms at 155). Band envelopes within ~2-5 dB of the references through the note;
+  the noise has its own drive beside the body (noise.post/out/dip on hard kicks).
+  RUMBLE rebuilt from his BOS rumble one-shots: a bright noise click (~60-100 ms), a dark held body for one beat, then
+  its rumble carries on driven and dark (tail after the gate, longer reverb), ~5-25 dB down to ~1.1 s like the
+  references. Both pitch-safe (±1 dB at ±12) and levelled with the other kicks.
+  Note: the BOS files are 24-bit; the first look read them as 16-bit and saw full-band noise. Measured again from
+  16-bit copies.
+- KICK-FORGE-10 also removed a duplicate INDUSTRIAL level entry (the later one won).
+- APP-NAME-01: the launcher label is "Acid Ultima X" (was "ACID-X N"); the package id is unchanged, so it updates in place.
