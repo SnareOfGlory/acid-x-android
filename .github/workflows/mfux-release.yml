@@ -29,23 +29,23 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "Using Android SDK at $sdk; Gradle will provision the pinned NDK and CMake."
       - name: Build and verify signed native APK
-        run: bash tools/build_mfux_release.sh 27
+        run: bash tools/build_mfux_release.sh 28
       - uses: actions/upload-artifact@v4
         with:
-          name: ACID-X-N-MF-uX-verified-27
+          name: ACID-X-N-MF-uX-verified-28
           path: |
-            dist/ACID-X-N-MF-uX-27.apk
-            dist/ACID-X-N-MF-uX-27.apk.sha256
-            dist/ACID-X-N-MF-uX-27.apk.verification.txt
+            dist/ACID-X-N-MF-uX-28.apk
+            dist/ACID-X-N-MF-uX-28.apk.sha256
+            dist/ACID-X-N-MF-uX-28.apk.verification.txt
           if-no-files-found: error
       # The APK is also attached to a GitHub release (not marked latest) so it downloads like the main builds.
-      - name: Publish release mfux-27
+      - name: Publish release mfux-28
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          v=27
+          v=28
           files=(dist/ACID-X-N-MF-uX-$v.apk dist/ACID-X-N-MF-uX-$v.apk.sha256 dist/ACID-X-N-MF-uX-$v.apk.verification.txt)
           if gh release view "mfux-$v" >/dev/null 2>&1; then gh release upload "mfux-$v" "${files[@]}" --clobber
           else gh release create "mfux-$v" "${files[@]}" --target "$GITHUB_SHA" --title "ACID-X N MF-uX build $v" --notes "MF-uX build $v (version code $v). Verification report attached." --latest=false; fi

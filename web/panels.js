@@ -10,6 +10,7 @@
  *   xy    {r, x, y, hue, label, down:'..{x}..{y}..', move, up}
  *   cells {r, wrap, ph, cells:[{text, on, acc, sld, cur, off, dim}], tap:'..{i}..'}
  *   text  {r, text, hue, size, align}
+ *   any item: ghost (drawn faded, still live to touch)
  * An action that starts with '@' is for the native side itself (for example '@tab:mix'). */
 (function () {
   'use strict';
@@ -17,7 +18,7 @@
   const UI = { tab: 'jam', momMenu: null, xySnap: true, xy: { x: .5, y: .5 }, qfxHeld: {} };
   const QFX_TYPES = ['roll', 'slip', 'gate', 'filter', 'reverb', 'delay', 'flange', 'phaser'];
   const QFX_DEF = ['roll', 'filter', 'reverb', 'delay'];
-  const XY_MODES = [['kaoss', 'KAOSS', 'X = echo + reso · Y = filter + space'], ['filter', 'FILTER', 'X = high-pass + reso · Y = filter'], ['break', 'BREAK', 'Y = drums down · X/Y = echo / space throws'], ['acid', 'ACID', 'X = drive · Y = filter']];
+  const XY_MODES = [['kaoss', 'KAOSS', 'X = echo + reso · down = muffle the mix · up = bright + space'], ['filter', 'FILTER', 'down = low-pass · up = high-pass (whole mix) · X = resonance'], ['break', 'BREAK', 'Y = drums down · X/Y = echo / space throws'], ['acid', 'ACID', 'Y = 303 cutoff + squelch · X = drive + reso']];
   const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
   const lset = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   const q = JSON.stringify;
@@ -37,6 +38,7 @@
     $('xy-mode').value = XY_MODES.some(x => x[0] === m) ? m : 'kaoss';
     UI.xySnap = ls('acidx.nxySnap', '1') !== '0';
     UI.mixLevelMode = ls('acidx.mfuxLevelMode', 'steady') === 'classic' ? 'classic' : 'steady';
+    { const ms = ls('acidx.nmixSel', ''); UI.mixSel = ms === 'master' || TRACK_ORDER.includes(ms) ? ms : null; }
     if (!CON_PAGES.some(row => row[0] === CON.page)) CON.page = 'level';
     if (!['drums', 'bass', 'tb2', 'slice'].includes(KEYS.voice)) KEYS.voice = 'bass';
     const tm = ls('acidx.ntbMode', 'step'); TB.mode = ['step', 'pitch', 'time'].includes(tm) ? tm : 'step'; TB.scur = 0; TB.slast = null;
@@ -140,29 +142,79 @@
       this.nodes.glueOut.gain.setTargetAtTime(glueSteadyTrim(gl), t, .05);
   };
 
-  // ---------------- MIX: the console ----------------
-  function mix() {
-    const page = (typeof CON !== 'undefined' && CON.page) || 'level', r = APP.runtime, pm = r.pendingMix, S = APP.state, items = [];
-    CON_PAGES.forEach(([id, l], i) => {
-      const n = mixCount(id);
-      items.push(B([i * 14 / 8, 0, 14 / 8, 1], l, 'NATIVE.conPage(' + q(id) + ')', { on: id === page, style: 'chip', sub: n ? n + ' MOD' : '', hue: n ? ACID : undefined }));
-    });
+  // ---------------- MIX: one instrument at a time ----------------
+  // TRACE MIX-UX-02 (build 28): the console had a row of 8 parameter tabs over 6 faders (one parameter for every
+  // instrument). Now the MIX screen shows the instruments; tapping one opens that instrument's channel (all of its
+  // controls together), with the other instruments still there along the top, faded, to tap across to. Tapping the
+  // open one again, or ALL, goes back to every instrument.
+  const MIX_CH = [['level', 'LEVEL'], ['pan', 'PAN'], ['tone', 'TONE'], ['filter', 'FILTER'], ['drive', 'DRIVE'], ['echo', 'ECHO'], ['space', 'SPACE'], ['decay', 'DECAY'], ['pitch', 'PITCH']];
+  const MIX_HINT = { level: 'Volume', pan: 'Left / right', tone: 'Darker / brighter', filter: 'Down = low-pass, up = high-pass', drive: 'Saturation', echo: 'Into the delay', space: 'Into the reverb', decay: 'Shorter / longer', pitch: 'Semitones' };
+  const mixName = t => t === 'master' ? 'MASTER' : DOCK_NAMES[t].toUpperCase();
+  const mixChCount = t => MIX_ROWS.reduce((n, [k]) => n + (mixChanged(t, k) ? 1 : 0), 0);
+  function mixFader(t, page, r, o) {
+    const sp = mixSpec(t, page), v = sp.get();
+    return Object.assign({ t: 'fader', r, id: 'mix.' + t + '.' + page, label: (MIX_CH.find(x => x[0] === page) || [0, page])[1], hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v),
+      set: 'NATIVE.mixCellSet(' + q(t) + ',' + q(page) + ',{v})', done: 'commit(false)' }, o || {});
+  }
+  function mixMS(t, r1, r2) {
+    const r = APP.runtime, pm = r.pendingMix, S = APP.state, mPend = pm && t in pm.mutes, sPend = pm && t in pm.solos;
+    return [B(r1, 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED }),
+      B(r2, 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL })];
+  }
+  function mixMaster(r) {
+    const vol = APP.state.params.fx.vol;
+    return { t: 'fader', r, id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' };
+  }
+  // every instrument: tap a name to open it; quick level, mute and solo for each
+  function mixAll() {
+    const items = [], S = APP.state;
+    items.push(T([0, 0, 14, 1], 'TAP AN INSTRUMENT TO OPEN ITS CHANNEL', { hue: DIM, size: 9, align: 'c' }));
     TRACK_ORDER.forEach((t, j) => {
-      const sp = mixSpec(t, page), v = sp.get();
-      items.push({ t: 'fader', r: [2 * j, 1, 2, 1], id: 'mix.' + t + '.' + page, label: DOCK_NAMES[t].toUpperCase(), hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v), set: 'NATIVE.mixCellSet(' + q(t) + ',' + q(page) + ',{v})', done: 'commit(false)' });
-      const mPend = pm && t in pm.mutes, sPend = pm && t in pm.solos;
-      items.push(B([2 * j, 2, 1, 1], 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED }));
-      items.push(B([2 * j + 1, 2, 1, 1], 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL }));
-      for (const [k, l, c] of [['echo', 'ECHO', 0], ['space', 'SPACE', 1]])
-        items.push({ t: 'pad', r: [2 * j + c, 3, 1, 1], label: l, hue: hue(t), latch: true, style: 'small', down: 'NATIVE.throwSend(' + q(t) + ',' + q(k) + ',true)', up: 'NATIVE.throwSend(' + q(t) + ',' + q(k) + ',false)' });
+      const n = mixChCount(t), lv = mixSpec(t, 'level');
+      items.push(B([2 * j, 1, 2, 1], mixName(t), 'NATIVE.mixSel(' + q(t) + ')', { hue: hue(t), sub: n ? n + ' CHANGED' : lv.fmt(lv.get()), dim: !!(S.mutes[t]) }));
+      items.push(mixFader(t, 'level', [2 * j, 2, 2, 1], { label: '' }));
+      items.push(...mixMS(t, [2 * j, 3, 1, 1], [2 * j + 1, 3, 1, 1]));
     });
-    const vol = S.params.fx.vol;
-    items.push({ t: 'fader', r: [12, 1, 2, 1], id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' });
-    items.push(B([12, 2, 2, 1], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
-    items.push(B([12, 3, 2, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
-    items.push(B([0, 4, 7, 1], 'OVERVIEW · ' + mixTotal() + ' MOD', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
-    items.push(B([7, 4, 7, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
-    return { cols: 14, rows: [38, 0, 34, 36, 34], flex: 176, items, hint: CON_HINT[page] || '' };
+    items.push(B([12, 1, 2, 1], 'MASTER', 'NATIVE.mixSel("master")', { hue: '#ffb347', sub: 'OPEN' }));
+    items.push(mixMaster([12, 2, 2, 1]));
+    items.push(B([12, 3, 2, 1], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
+    items.push(B([0, 4, 5, 1], 'ALL VALUES · ' + mixTotal() + ' CHANGED', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
+    items.push(B([5, 4, 5, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
+    items.push(B([10, 4, 4, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
+    return { cols: 14, rows: [22, 42, 0, 34, 34], flex: 170, items, hint: 'Faders here are LEVEL. Tap a name for its pan, tone, filter, drive, echo, space, decay and pitch.' };
+  }
+  // one instrument open; the others faded along the top
+  function mixChannel(sel) {
+    const items = [], all = [...TRACK_ORDER, 'master'], w = 14 / 8;
+    items.push(B([0, 0, w, 1], '‹ ALL', 'NATIVE.mixSel(null)', { style: 'chip' }));
+    all.forEach((t, j) => {
+      const open = t === sel, h = t === 'master' ? '#ffb347' : hue(t), lv = t === 'master' ? null : mixSpec(t, 'level');
+      items.push(B([w * (j + 1), 0, w, 1], t === 'master' ? 'MSTR' : DOCK_NAMES[t].toUpperCase(), 'NATIVE.mixSel(' + q(t) + ')',
+        { hue: h, on: open, ghost: !open, sub: open ? 'OPEN' : lv ? lv.fmt(lv.get()) : String(Math.round(APP.state.params.fx.vol)) }));
+    });
+    if (sel === 'master') {
+      items.push(mixMaster([0, 1, 4, 2]));
+      items.push(T([4, 1, 10, 1], 'MASTER · THE WHOLE MIX', { hue: '#ffb347', size: 11 }));
+      items.push(B([4, 2, 5, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
+      items.push(B([9, 2, 5, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
+      items.push(B([0, 3, 4, 1], MOM.sync ? 'MUTES: ON BAR' : 'MUTES: NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
+      items.push(B([4, 3, 5, 1], 'ALL VALUES · ' + mixTotal() + ' CHANGED', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
+      items.push(B([9, 3, 5, 1], 'HOLD RESET CHANNELS', '', { hold: 'NATIVE.mixReset()', hue: RED, style: 'chip', dim: !mixTotal() }));
+      return { cols: 14, rows: [44, 0, 0, 38], flex: 110, items, hint: 'Faded names at the top switch instrument.' };
+    }
+    const top = MIX_CH.slice(0, 5), bot = MIX_CH.slice(5);
+    top.forEach(([k], i) => items.push(mixFader(sel, k, [i * 14 / 5, 1, 14 / 5, 1])));
+    bot.forEach(([k], i) => items.push(mixFader(sel, k, [i * 14 / 4, 2, 14 / 4, 1])));
+    items.push(...mixMS(sel, [0, 3, 2, 1], [2, 3, 2, 1]));
+    for (const [k, l, c] of [['echo', 'ECHO THROW', 4], ['space', 'SPACE THROW', 7]])
+      items.push({ t: 'pad', r: [c, 3, 3, 1], label: l, hue: hue(sel), latch: true, style: 'small', down: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',true)', up: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',false)' });
+    const n = mixChCount(sel);
+    items.push(B([10, 3, 4, 1], 'HOLD RESET ' + (sel === 'bass' ? '303' : sel === 'acid2' ? 'TB 2' : mixName(sel)), '', { hold: 'NATIVE.mixResetCh(' + q(sel) + ')', hue: RED, style: 'chip', dim: !n }));
+    return { cols: 14, rows: [44, 0, 0, 38], flex: 120, items, hint: mixName(sel) + (n ? ' · ' + n + ' CHANGED' : '') + ' · double-tap a fader = default · faded names switch instrument' };
+  }
+  function mix() {
+    const sel = UI.mixSel;
+    return sel && (sel === 'master' || TRACK_ORDER.includes(sel)) ? mixChannel(sel) : mixAll();
   }
 
   // ---------------- PADS: drums, 303 and TB 2 keys, REC ----------------
@@ -540,6 +592,17 @@
     },
     // MIX
     conPage(id) { if (CON_PAGES.some(row => row[0] === id)) { CON.page = id; lset('acidx.conPage', id); } },
+    mixSel(t) { UI.mixSel = t && (t === 'master' || TRACK_ORDER.includes(t)) && UI.mixSel !== t ? t : null; lset('acidx.nmixSel', UI.mixSel || ''); },
+    mixResetCh(t) {
+      if (!TRACK_ORDER.includes(t) || !mixChCount(t)) return;
+      const m = activeMix(), params = APP.state.params;
+      for (const [k] of MIX_ROWS) {
+        const sp = mixSpec(t, k);
+        if (k === 'decay' && (t === 'bass' || t === 'acid2')) params[t === 'bass' ? 'syn' : 'syn2'].decay = sp.def; else m[t][k] = sp.def;
+      }
+      if (engine.ctx) { engine.applyMixer(); engine.updateParams(); }
+      commit(false); toast(mixName(t) + ' CHANNEL RESET');
+    },
     conSet(t, v) { NATIVE.mixCellSet(t, CON.page, v); },
     mixCellSet(t, page, v) {
       if (!TRACK_ORDER.includes(t) || !MIX_ROWS.some(row => row[0] === page) || !Number.isFinite(v)) return;

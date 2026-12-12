@@ -1572,6 +1572,11 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
   const C=root.AcidCore, EPS=1e-4;
   const positive=n=>Math.max(EPS,Number.isFinite(n)?n:EPS);
   const curveCache=new Map();
+  // TRACE DRIVE-02: the channel DRIVE curve over +-STRIP_DRIVE_RANGE (the input is scaled down by it first): tanh, unity below ~0.35.
+  const STRIP_DRIVE_RANGE=4,stripCurves=new Map();
+  function stripDriveCurve(drv,ks=.06){const key=drv+'|'+ks;if(stripCurves.has(key))return stripCurves.get(key);const k=1+drv*ks,g=.35/Math.tanh(.35*k),N=4096,c=new Float32Array(N);
+    for(let i=0;i<N;i++)c[i]=Math.tanh(k*STRIP_DRIVE_RANGE*(i*2/(N-1)-1))*g;stripCurves.set(key,c);return c;}
+  function wideDistortionCurve(amount){const drive=1+Math.round(amount)*.085,R=STRIP_DRIVE_RANGE,N=8192,c=new Float32Array(N);for(let i=0;i<N;i++){const x=R*(i*2/(N-1)-1);c[i]=Math.tanh(x*drive)/Math.tanh(drive);}return c;}
   function makeDistortionCurve(amount){
     const k=Math.round(C.clamp(amount,0,100));if(curveCache.has(k))return curveCache.get(k);
     const size=2048,curve=new Float32Array(size),drive=1+k*.085;
@@ -1612,13 +1617,24 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
         c.d1.delayTime.value=.009;c.d2.delayTime.value=.012;c.l1.frequency.value=.7;c.l2.frequency.value=1.05;c.l1.connect(c.g1);c.l2.connect(c.g2);c.g1.connect(c.d1.delayTime);c.g2.connect(c.d2.delayTime);c.l1.start();c.l2.start();
         n.bus2.connect(c.dry);n.bus2.connect(c.d1);n.bus2.connect(c.d2);c.d1.connect(c.wet);c.d2.connect(c.wet);c.dry.connect(c.mix);c.wet.connect(c.mix);c.mix.connect(c.crDry);c.crDry.connect(c.crOut);n.dist2=ctx.createWaveShaper();n.dist2.oversample='2x';c.crOut.connect(n.dist2);n.dist2.connect(n.duck2);n.ch2=c;}
       // TRACE MIXER-01: channel strips. Neutral settings pass audio through unchanged (the strip folds to mono before the panner, sqrt2 make-up keeps centre = original level; the 303 bus is L=R).
-      const mkStrip=dest=>{const s={filt:filter('lowpass',20000,.75),filtOn:false,input:gain(1),low:filter('lowshelf',200),high:filter('highshelf',2500),dry:gain(1),shaper:ctx.createWaveShaper(),wet:gain(0),sum:gain(1),comp:gain(1),pan:ctx.createStereoPanner?ctx.createStereoPanner():null};
+      // TRACE DRIVE-02: DRIVE. The drive curve now covers +-4 (was +-1: a kick over 1.0 - RUMBLE hits 1.35 - was clipped flat,
+      // its sub squared into a 49 Hz buzz); the clean signal it blends with is delayed like the 2x-oversampled drive (2.7 ms;
+      // they combed); on the KICK channel the sub under 70 Hz stays clean (LR4 split; a lowpass/highpass Q is in dB here, -3.01 = Butterworth) and only the body / click above it is
+      // driven - a driven sustained sub is a square wave. DRIVE 0 takes the old path untouched.
+      const sr_=ctx.sampleRate,dly=()=>{const d=ctx.createDelay(.02);d.delayTime.value=128/sr_;return d;};
+      const mkStrip=(dest,key)=>{const s={filt:filter('lowpass',20000,.75),filtOn:false,input:gain(1),low:filter('lowshelf',200),high:filter('highshelf',2500),dry:gain(1),shaper:ctx.createWaveShaper(),wet:gain(0),sum:gain(1),comp:gain(1),pan:ctx.createStereoPanner?ctx.createStereoPanner():null,
+          dd:dly(),dryD:gain(0),pre:gain(1/STRIP_DRIVE_RANGE)};
         s.low.gain.value=0;s.high.gain.value=0;s.shaper.oversample='2x';s.input.connect(s.low);s.low.connect(s.high);s.high.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
+        s.dd.connect(s.dryD);s.dryD.connect(s.sum);s.pre.connect(s.shaper);
+        if(key==='kick'){const XO=70,xl=[filter('lowpass',XO,-3.0103),filter('lowpass',XO,-3.0103)],xh=[filter('highpass',XO,-3.0103),filter('highpass',XO,-3.0103)];s.subD=dly();s.subG=gain(0);
+          s.post=filter('lowpass',9000,-3.0103);s.shaper.disconnect();s.shaper.connect(s.post);s.post.connect(s.wet);s.kDrive={k:.1,mMax:.65};   // the driven edge rounded off at 9 kHz; a harder curve, and 35% of the clean body always under it (the click survives)
+          xl[0].connect(xl[1]);xl[1].connect(s.subD);s.subD.connect(s.subG);s.subG.connect(s.sum);xh[0].connect(xh[1]);xh[1].connect(s.dd);xh[1].connect(s.pre);s.driveIn=[[s.high,xh[0]],[s.high,xl[0]]];}
+        else s.driveIn=[[s.high,s.dd],[s.high,s.pre]];
         if(s.pan){s.comp.gain.value=Math.SQRT2;s.comp.channelCount=1;s.comp.channelCountMode='explicit';s.comp.channelInterpretation='speakers';s.sum.connect(s.comp);s.comp.connect(s.pan);s.pan.connect(dest);}else s.sum.connect(dest);return s;};
-      n.strips={};for(const t of ['kick','snare','hat','clap'])n.strips[t]=mkStrip(n.busDrum);
+      n.strips={};for(const t of ['kick','snare','hat','clap'])n.strips[t]=mkStrip(n.busDrum,t);
       n.bassStrip=mkStrip(n.master);n.bassDuck.connect(n.bassStrip.input);n.strip2=mkStrip(n.master);n.duck2.connect(n.strip2.input);
       n.drumComp=ctx.createDynamicsCompressor();Object.assign(n.drumComp.threshold,{value:-15});n.drumComp.knee.value=6;n.drumComp.ratio.value=4;n.drumComp.attack.value=.005;n.drumComp.release.value=.12;
-      n.drumSat=ctx.createWaveShaper();n.drumSat.curve=makeDistortionCurve(8);/* TRACE MUD-01: softer drum-bus glue (was 14: +7 dB on every tail, hard odd harmonics) */n.drumSat.oversample='none';/* TRACE LATENCY-02: was 2x = 2.9 ms on every drum hit */n.drumPad=gain(.85);n.busDrum.connect(n.drumGate);n.drumGate.connect(n.drumComp);n.drumComp.connect(n.drumSat);n.drumSat.connect(n.drumPad);n.drumPad.connect(n.master);
+      n.drumSat=ctx.createWaveShaper();n.drumSatIn=gain(1/STRIP_DRIVE_RANGE);n.drumSat.curve=wideDistortionCurve(8);/* TRACE DRIVE-02: same curve inside +-1, carried on smoothly to +-4 (a kick over 1.0 was clipped flat here: RUMBLE 1.24, HARDER 2) *//* TRACE MUD-01: softer drum-bus glue (was 14: +7 dB on every tail, hard odd harmonics) */n.drumSat.oversample='none';/* TRACE LATENCY-02: was 2x = 2.9 ms on every drum hit */n.drumPad=gain(.85);n.busDrum.connect(n.drumGate);n.drumGate.connect(n.drumComp);n.drumComp.connect(n.drumSatIn);n.drumSatIn.connect(n.drumSat);n.drumSat.connect(n.drumPad);n.drumPad.connect(n.master);
       n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',280,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.delay.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);n.delayFeedback.connect(n.delay);n.sendDelay.connect(n.delay);n.delay.connect(n.delayReturnHPF);n.delayReturnHPF.connect(n.master);
       n.reverb=ctx.createConvolver();n.reverb.buffer=this.raveIR(this.getState().params.fx.size??50);this._irSize=this.getState().params.fx.size??50;n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
@@ -1647,7 +1663,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       if(this.backend==='AudioWorklet'){try{
         const zl=(instant,attackScale)=>{const w=new AudioWorkletNode(ctx,'acid-zldyn-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit',processorOptions:{preDelay:0,instant,attackScale}});for(const k of ['threshold','knee','ratio','attack','release'])w[k]=w.parameters.get(k);return w;};
         const copy=(a,b)=>{for(const k of ['threshold','knee','ratio','attack','release'])b[k].value=a[k].value;};
-        const dc=zl(false,.33);copy(n.drumComp,dc);n.drumGate.disconnect(n.drumComp);n.drumComp.disconnect();n.drumGate.connect(dc);dc.connect(n.drumSat);n.drumComp=dc;
+        const dc=zl(false,.33);copy(n.drumComp,dc);n.drumGate.disconnect(n.drumComp);n.drumComp.disconnect();n.drumGate.connect(dc);dc.connect(n.drumSatIn);n.drumComp=dc;
         const lim=zl(true,.1);copy(n.limiter,lim);lim.threshold.value+=0;n.limiter=lim;{const gl=zl(false,.5);copy(n.glue,gl);n.master.disconnect(n.glue);n.glue.disconnect();n.master.connect(gl);gl.connect(n.glueOut);n.glue=gl;}this.zeroLatency=true;
       }catch(e){this.zeroLatency=false;}}
       this.applySound();
@@ -1859,18 +1875,19 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
             ramp(f.frequency,t,fl<0?20000*Math.pow(.0075,a):20*Math.pow(350,a),.03);ramp(f.Q,t,.75+a*2.2,.03);
             if(!s.filtOn){try{s.input.disconnect(s.low);}catch{}s.input.connect(f);f.connect(s.low);s.filtOn=true;}}
           else if(s.filtOn){s.filtOn=false;ramp(f.frequency,t,f.type==='lowpass'?20000:20,.02);ramp(f.Q,t,.7,.02);setTimeout(()=>{if(s.filtOn)return;try{s.input.disconnect(f);f.disconnect(s.low);}catch{}s.input.connect(s.low);},90);}}ramp(s.low.gain,t,-tone*.03,.02);ramp(s.high.gain,t,tone*.06,.02);
-        const m=Math.min(1,drv/15);ramp(s.dry.gain,t,1-m,.02);ramp(s.wet.gain,t,m/(1+drv*.013),.02);
-        if(drv>0&&!s.shaperOn){s.high.connect(s.shaper);s.shaperOn=true;}else if(drv===0&&s.shaperOn){const h=s.high,sh=s.shaper;setTimeout(()=>{if(!s.shaperOn)try{h.disconnect(sh);}catch{}},120);s.shaperOn=false;}
-        if(drv>0&&s.drv!==drv){s.drv=drv;const k=1+drv*.06,g=.35/Math.tanh(.35*k),c=new Float32Array(1024);for(let i=0;i<c.length;i++)c[i]=Math.tanh(k*(i*2/(c.length-1)-1))*g;s.shaper.curve=c;}
+        // TRACE DRIVE-02: DRIVE 0 = the old clean path alone; above 0 the delayed clean copy blends into the drive (fully driven from 15).
+        const KD=s.kDrive,m=Math.min(1,drv/15)*(KD?KD.mMax:1),on=drv>0;ramp(s.dry.gain,t,on?0:1,.03);ramp(s.dryD.gain,t,on?1-m:0,.03);ramp(s.wet.gain,t,on?m/(1+drv*.013)*(s.wetTrim||1):0,.03);if(s.subG)ramp(s.subG.gain,t,on?1:0,.03);
+        if(on&&!s.shaperOn){for(const[a,b]of s.driveIn)a.connect(b);s.shaperOn=true;}else if(!on&&s.shaperOn){s.shaperOn=false;setTimeout(()=>{if(!s.shaperOn)for(const[a,b]of s.driveIn)try{a.disconnect(b);}catch{}},150);}
+        if(on&&s.drv!==drv){s.drv=drv;s.shaper.curve=stripDriveCurve(drv,KD?KD.k:.06);}
         if(s.pan)ramp(s.pan.pan,t,Math.max(-1,Math.min(1,pan/100)),.02);
         if(s.echo){if(!th[key+':echo'])ramp(s.echo.gain,t,ab?0:(c.echo??0)/100*.7,.02);if(!th[key+':space'])ramp(s.space.gain,t,ab?0:(c.space??0)/100*.9,.02);}};
       for(const k of ['kick','snare','hat','clap'])set(n.strips[k],M[k],k);set(n.bassStrip,M.bass,'bass');if(n.strip2)set(n.strip2,M.acid2,'acid2');}
     // TRACE PERF-ENG-01: PERFORM kills (low / high shelves, -40 dB while held) and the master filter ribbon
     // (down = low-pass, up = high-pass, centre = out of the path).
     perfKill(band,on){if(!this.ctx||!this.nodes.pfLo)return;const f=band==='lo'?this.nodes.pfLo:this.nodes.pfHi,t=this.ctx.currentTime;hold(f.gain,t);f.gain.setTargetAtTime(on?-40:0,t,on?.008:.03);}
-    perfFilter(fl){if(!this.ctx||!this.nodes.pfStage)return;const s=this.nodes.pfStage,f=s.filt,t=this.ctx.currentTime;
+    perfFilter(fl,q){if(!this.ctx||!this.nodes.pfStage)return;const s=this.nodes.pfStage,f=s.filt,t=this.ctx.currentTime;   // q: the XY pad's resonance (else from the depth)
       if(fl!==0){const a=Math.abs(fl)/100,type=fl<0?'lowpass':'highpass';if(f.type!==type){f.type=type;f.frequency.setValueAtTime(fl<0?20000:20,t);}
-        ramp(f.frequency,t,fl<0?20000*Math.pow(.006,a):20*Math.pow(400,a),.02);ramp(f.Q,t,.75+a*3,.02);
+        ramp(f.frequency,t,fl<0?20000*Math.pow(.006,a):20*Math.pow(400,a),.02);ramp(f.Q,t,q??(.75+a*3),.02);
         if(!s.filtOn){try{s.input.disconnect(s.low);}catch{}s.input.connect(f);f.connect(s.low);s.filtOn=true;}}
       else if(s.filtOn){s.filtOn=false;ramp(f.frequency,t,f.type==='lowpass'?20000:20,.02);ramp(f.Q,t,.7,.02);setTimeout(()=>{if(s.filtOn)return;try{s.input.disconnect(f);f.disconnect(s.low);}catch{}s.input.connect(s.low);},90);}}
     // TRACE MIXER-03: hold-to-throw a track's Echo or Space to full; release returns to its slider.
@@ -3067,9 +3084,15 @@ function installQuickFx(){for(let i=1;i<=4;i++){const row=document.createElement
 const TILT={active:false,handler:null};
 function applyXY(x,y){x=clamp(x,0,1);y=clamp(y,0,1);$('xy-pad-dot').style.left=x*100+'%';$('xy-pad-dot').style.top=y*100+'%';$('xy-read').textContent='X'+Math.round(x*100)+' Y'+Math.round(y*100);const p=APP.state.params,mode=$('xy-mode').value,n=engine.nodes,t=engine.ctx?.currentTime;
   {const y0=y;y=1-y0; // TRACE XY-UP-01: up = more (brighter / wetter), on the pad and on a joystick
-  if(mode==='kaoss'){const mb=activeMix().bass;mb.echo=Math.round(x*100);mb.space=Math.round(y*60);p.syn.cutoff=20+y*75;p.syn.res=35+x*55;engine.updateParams();engine.applyMixer?.();}
-  if(mode==='filter'){p.syn.cutoff=10+y*90;p.syn.res=10+x*80;if(n.masterHPF)n.masterHPF.frequency.setTargetAtTime(20+x*900,t,.03);engine.updateParams();}
-  if(mode==='acid'){p.syn.drive=10+x*90;p.syn.cutoff=10+y*90;engine.updateParams();}
+  // TRACE XY-02: the pad was barely audible in the groove (corner to corner moved no band of the full mix more than 3 dB): KAOSS and
+  // FILTER only moved the 303's cutoff (its change sits over 2 kHz, under the hats) and the 303's own sends. Now KAOSS and FILTER act
+  // on the whole mix (the master filter ribbon, echo with feedback); ACID sweeps the 303 through the mids with its squelch.
+  if(mode==='kaoss'){const lo=y<.45?(1-y/.45):0;engine.perfFilter?.(lo>0?-Math.round(12+lo*80):0,.9+x*5);engine.xyFilt=true;   // bottom half: the whole mix closes into a low-pass, X = its resonance
+    p.syn.cutoff=15+y*80;p.syn.res=30+x*65;engine.updateParams();
+    engine.fxHold('xy',{sendD:x*.85,fb:.25+x*.55,sendR:y>.5?(y-.5)*2*.7:0});}                                              // X = echo with more repeats, top half = space
+  if(mode==='filter'){const f=Math.round((y-.5)*2*100);engine.perfFilter?.(Math.abs(f)<6?0:f,.7+x*9);engine.xyFilt=true;     // a DJ filter on the whole mix: down = low-pass, up = high-pass, X = resonance
+    p.syn.res=20+x*70;engine.updateParams();}
+  if(mode==='acid'){p.syn.cutoff=Math.round(4+y*92);p.syn.env=Math.round(35+y*55);p.syn.res=Math.round(45+x*50);p.syn.drive=Math.round(10+x*85);p.syn.accent=Math.round(55+x*40);engine.updateParams();if(engine.focus!=='bass'){engine.focus='bass';engine.xyFocus=true;engine.applyMixer?.();}}   // Y = cutoff + env mod, X = drive + reso + accent; the 303 comes forward (the other channels dip ~7 dB) while it's held
   if(mode==='break'&&engine.ctx){n.busDrum.gain.setTargetAtTime(.15+(1-y)*.65,t,.03);engine.fxHold('xy',{sendR:.1+y*.65,sendD:.1+x*.6});}}
   syncFadersFromState();saveStateDebounced();pushHistoryDebounced();
 }
@@ -6075,7 +6098,7 @@ function midiSelPitch(v){const t=APP.runtime.editStep?.track||'bass',m=activeMix
 
 /* the XY pad (finger, joystick or tilt) lets go: drums back to full, its sends released, the master low-cut back to off
  * unless a macro / quick FX / riser is still using it */
-function xyRelease(){if(!engine.ctx)return;const n=engine.nodes,t=engine.ctx.currentTime;n.busDrum.gain.setTargetAtTime(.8,t,.03);engine.fxHold('xy',null);engine.fxHold('xy3',null);
+function xyRelease(){if(!engine.ctx)return;const n=engine.nodes,t=engine.ctx.currentTime;n.busDrum.gain.setTargetAtTime(.8,t,.03);engine.fxHold('xy',null);engine.fxHold('xy3',null);if(engine.xyFilt){engine.xyFilt=false;engine.perfFilter?.(0);}if(engine.xyFocus){engine.xyFocus=false;if(engine.focus==='bass'){engine.focus=null;engine.applyMixer?.();}}
   if(n.masterHPF&&!engine.macro&&!engine.qfxSlots?.size&&!(typeof RISE==='object'&&RISE.hpf))n.masterHPF.frequency.setTargetAtTime(20,t,.03);engine.updateParams();}
 
 'use strict';

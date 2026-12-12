@@ -44,12 +44,17 @@ panel_check = """(()=>{
  assert(cells().every(i=>i.value===i.def),'factory state must not be flagged');
  check('hat','pan',20);check('clap','pan',-15);check('bass','decay',40);check('acid2','decay',30);
  NATIVE.mixCellSet('bass','drive',42);NATIVE.mixCellSet('hat','pan',-35);NATIVE.mixCellSet('acid2','decay',65);
- NATIVE.conPage('drive');assert(NATIVE.panel('mix').items.find(i=>i.id==='mix.bass.drive').value===42,'overview and fader share state');
+ NATIVE.mixSel('bass');assert(NATIVE.panel('mix').items.find(i=>i.id==='mix.bass.drive').value===42,'overview and channel fader share state');
+ assert(NATIVE.panel('mix').items.filter(i=>i.ghost).length===6,'the other instruments shown faded');
+ NATIVE.mixSel('kick');assert(NATIVE.panel('mix').items.some(i=>i.id==='mix.kick.pan'),'a faded instrument switches the channel');
+ NATIVE.mixSel('kick');assert(NATIVE.panel('mix').items.some(i=>i.id==='mix.snare.level')&&!NATIVE.panel('mix').items.some(i=>i.ghost),'tapping the open one returns to every instrument');
+ NATIVE.conPage('drive');
  NATIVE.conSet('kick',37);check('kick','drive',37);NATIVE.conPage('pan');
  const setter=cell('bass','drive').set.replace('{v}','56');(0,eval)(setter);
  check('bass','drive',56);check('hat','pan',-35);
  NATIVE.mixCellSet('hat','pan',-999);check('hat','pan',-100);
  NATIVE.mixCellSet('hat','pan',NaN);check('hat','pan',-100);
+ NATIVE.mixResetCh('hat');check('hat','pan',20);check('bass','drive',56);
  NATIVE.mixCellSet('bad','pan',5);NATIVE.mixCellSet('hat','bad',5);
  NATIVE.mixFilter();assert(cells().every(i=>i.id==='mixcell.master'||i.hideDefault),'modified-only retains stable grid');
  NATIVE.mixFilter();APP.state.params.fx.vol=53;APP.state.mutes.kick=true;APP.state.solos.bass=true;

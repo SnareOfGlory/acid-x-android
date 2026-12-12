@@ -191,6 +191,8 @@ final class PanelView extends View {
         for (int i = 0; i < items.length(); i++) {
             JSONObject it = items.optJSONObject(i);
             if (it == null || !rect(it, rc)) continue;
+            // TRACE MIX-UX-02: "ghost" draws an item faded (still live to touch): the MIX screen's other instruments behind the one open.
+            int ghostSave = it.optBoolean("ghost") ? c.saveLayerAlpha(null, 84) : -1;
             switch (it.optString("t")) {
                 case "text": drawText(c, it); break;
                 case "btn": anyBlink |= it.optBoolean("blink"); drawBtn(c, it, blinkOn); break;
@@ -206,6 +208,7 @@ final class PanelView extends View {
                 case "line": drawLine(c, it); break;
                 default: break;
             }
+            if (ghostSave >= 0) c.restoreToCount(ghostSave);
         }
         if (anyBlink) postInvalidateDelayed(130);
     }

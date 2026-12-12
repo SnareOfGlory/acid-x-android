@@ -186,3 +186,27 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   within 0.1-2.5 dB (build 26: 5-27 dB), level within ~1 dB. RAWSTYLE, RAW SCREECH, FAKEDROP, INDUSTRIAL and RUMBLE,
   built from his reference files in ORIGINAL, keep their own sound (levels brought ~2 dB toward the others). Pitch-safe
   as in build 24 (mean ±0.5 dB at ±12).
+
+# Build 28 — channel DRIVE, XY pad, MIX screen
+
+- DRIVE-02 (channel DRIVE, every channel): the drive curve covered only +-1, so a kick over 1.0 was clipped flat
+  (RUMBLE hits its channel at 1.35, RAWSTYLE 1.29, INDUSTRIAL 1.07, HARDER 2.0): RUMBLE's held 49 Hz sub was squared
+  into a buzz (the creak, striped 200-800 Hz in the spectrogram) and the level fell up to 4.7 dB as DRIVE rose. The
+  curve now covers +-4 (input scaled first); the clean signal it blends with is delayed like the 2x-oversampled drive
+  (2.7 ms; they combed); on the KICK channel the sub under 70 Hz stays clean (LR4 split; a lowpass/highpass Q is in dB
+  in Web Audio, -3.01 = Butterworth), the body above it is driven with a harder curve, its edge rounded at 9 kHz, and
+  35% of the clean body always stays under it so the click survives. Measured: level steady within 0.4 dB from DRIVE 0
+  to 80; harmonics 500 Hz-2 kHz +10 dB at 80 on RUMBLE and CLASSIC; attack within 1-3 dB. DRIVE 0 is the old path.
+  The drum-bus saturator likewise carries on smoothly past 1.0 (RUMBLE reached it at 1.24 with DRIVE 0).
+- XY-02: corner to corner the pad moved no band of the full groove more than 3 dB: KAOSS and FILTER only moved the
+  303's cutoff (whose change sits above 2 kHz, under the hats) and the 303's own sends. KAOSS: the bottom half closes the
+  whole mix into a low-pass (X = its resonance), X = echo with more repeats + 303 reso, the top half = 303 brighter +
+  space. FILTER: a DJ filter on the whole mix (down low-pass, up high-pass), X = resonance. ACID: Y = 303 cutoff + env
+  mod, X = drive + reso + accent, and the 303 comes forward (the other channels dip ~7 dB) while it's held. BREAK as it
+  was. Measured on the default groove: KAOSS bottom -26..-68 dB above 500 Hz, gaps filled -13 -> -7 dB at top-right;
+  FILTER both ways -17..-71 dB; ACID's own 303 change 20-50 dB in its mids/highs.
+- MIX-UX-02: the MIX screen shows the instruments (level, mute, solo each; tap a name to open it). An open instrument
+  shows all of its controls (LEVEL PAN TONE FILTER DRIVE / ECHO SPACE DECAY PITCH, mute, solo, echo and space throws,
+  reset that channel); the other instruments stay along the top, faded ("ghost", PanelView), tap one to switch; ALL or
+  tapping the open one goes back. MASTER opens the master fader, leveling, dry all, mute timing, reset all. The
+  all-values table is still there (ALL VALUES).
