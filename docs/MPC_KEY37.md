@@ -142,3 +142,17 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   (was "0.6"). The LOOPS screen says what ORIGINAL / BUILD / DROP are; tapping one shows its name and what it does.
 - SAMPLE-CLEAR-01: a drum lane playing a loaded sample shows "♪ name" on JAM (tap: SAMPLES); the SAMPLES sheet's clear
   is CLEAR (it was labelled SYNTH); the KICK sheet says when a kick sample is playing instead and has CLEAR SAMPLE.
+
+# Build 25 — RAWSTYLE from his references, the kick starts on ORIGINAL
+
+- KICK-FORGE-09: RAWSTYLE rebuilt, RAW SCREECH and FAKEDROP added, measured from his three rawstyle kicks (Raptor F,
+  Mosquito F, Raw Fake G, 155 BPM). All three: a punch of 0.37-0.40 beat where a screech (falls in 15-50 ms from
+  1.7-2.8 kHz onto 0.76-1.14 kHz, then held) and noise grit drive the body in one shaper and hold its low end down (it
+  swells back ~20 dB by the end of the punch), cut at the end; then the tail: the note (F#1 46.25 Hz / G1 49 Hz),
+  saturated (3rd ~-16 dB, not a square) for 1.1 beats, with a comb of highs (the note clipped square, highpassed,
+  shelf-lifted) from the end of the punch. Tail bands within ~3 dB of the references (80 Hz-16 kHz) except 4-16 kHz
+  (2-5 dB low on RAWSTYLE); levels with the other hard kicks; pitch-safe (±1 dB at ±12).
+- KICK-BANK-03: the first start put the kick on BUILD A (shorter, quieter, low end cut at 60 Hz, and until build 24 five
+  semitones up), so the kick picked on the KICK screen was never heard as itself. A fresh start is ORIGINAL; a saved
+  bank still on BUILD A moves to ORIGINAL once (kickBank.v = 2); moments keep their own kick.
+  Note for measurements: headless renders before this also played BUILD A unless the bank was set to ORIGINAL.

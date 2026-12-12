@@ -1771,7 +1771,9 @@ globalThis.ACID_DRUM_MODELS={
     {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Kick fused with its dark, driven rumble for the beat'},
     {id:'harder',name:'HARDER',grp:'HARD',desc:'Bright punch into a driven tail, cut at the beat'},
     {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Screeching, driven kick, then its own reverse bass on the offbeat: kick, bass, kick, bass'},
-    {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screaming, tight distorted tail'},
+    {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screech punch, then a long driven tail (F#)'},
+    {id:'rawscreech',name:'RAW SCREECH',grp:'HARD',desc:'Higher, brighter screech punch, long driven tail (F#)'},
+    {id:'fakedrop',name:'FAKEDROP',grp:'HARD',desc:'Rawstyle punch, bright square tail (G)'},
     {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909'},
     {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick'}],
   snare:[
@@ -1838,12 +1840,14 @@ const K={
   hardpunch: L(51.9,  6.0, 5,  .55, 11, .220, 2.5, 0,   2.0, 'clip',  14,   160, 2400, .80, .200, 1.6, 'dry',    0,    0,   3,  3.0),
   //            f0    sweep sweepT tail fade  g1  pre1 Q   dB  g2  pre2  Q   dB  hard  lp    mid   dB   sub  bend
   hardstyle: H(49,    6,    12,   .13, .03, 30, 180, .8,  6, 24, 1800, 1.2, 6, .65,11000, 2600, 4.0, .45,  0),
-  rawstyle:  H(51.9,  8,     7,   .38, .05, 14, 350, 1,   8, 12, 2200, 3,  10, .7, 10000, 3200, 4.0, .40,  0),
+  rawstyle:  H(46.25, 2,     8,  1.3, .02, 12, 140, .8,  6,  1, 2600, 1.0, 3,  0, 15000, 1100, 2.0, .50,  0),
+  rawscreech:H(46.25, 2,     8,  1.3, .02, 14, 140, .8,  6,  1, 3200, 1.0, 3,  0, 16000, 1200, 2.0, .50,  0),
+  fakedrop:  H(49,    2,     8,  1.3, .02, 12, 150, .8,  5,  1, 3000, 1.0, 3,  0, 15000, 1000, 2.0, .50,  0),
   gabber:    H(49,   10,    12,   .26, .12, 40, 180, .7,  4,  6,  600, .9,  3,  1,  3800, 1200, 1.0, .55,  0),
   hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
 };
 // level of each kick, measured at the default knobs: every kick hits as loud as the old CLASSIC (RMS of its first 100 ms)
-const KG={hardtechno:0.55,rumble:0.474,harder:0.822,classic:0.575,dnbpunch:0.686,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.522,hardpunch:0.539,hardstyle:0.6,rawstyle:0.641,gabber:0.617,hardcore:0.595};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
+const KG={rawscreech:0.6,fakedrop:0.6,hardtechno:0.55,rumble:0.474,harder:0.822,classic:0.575,dnbpunch:0.686,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.522,hardpunch:0.539,hardstyle:0.6,rawstyle:0.641,gabber:0.617,hardcore:0.595};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
 // TRACE KICK-FORGE-02: hard techno, rumble and harder kicks, measured from the reference samples he sent (8 hardcore
 // techno kicks, 9 rumble kicks at 140, one harder kick at 160): a tone held at full level for most of a beat (the
 // length follows the tempo), the pitch drop copied from the references (multiples of the note, every 2 ms for 200 ms),
@@ -1864,6 +1868,16 @@ Object.assign(K,{
   //            f0  sweep sweepT tail fade   g1  pre1 Q  dB  g2  pre2  Q   dB  hard  lp    mid  dB   sub  bend
   harder:    H(46,  12,  13,    .98, .002, 22, 260, 1,  6,  8, 1100, 1.6, 6, .8,  9000, 2800, 6,   .5,  0)});
 K.hardstyle.rev={start:.5,end:.96,rise:2.3,gap:.025,lvl:.95,from:-2,zip:.035,zipTo:2.2,drive:60,lo:1500,hi:12000,clip:.4,shelf:[2500,4]};   // KICK-FORGE-04/05/06: the kick, a gap, then its own reverse bass on the offbeat
+/* KICK-FORGE-09 (build 25): RAWSTYLE, RAW SCREECH and FAKEDROP measured from his three rawstyle kicks (155 BPM): a punch
+ * of ~0.37-0.40 beat where a screech (falling in 15-50 ms from 1.7-2.8 kHz onto 0.76-1.14 kHz, then held) grinds against
+ * the body in one drive and pushes its low end down (the low end swells ~20-30 dB under the punch), cut at the end of the
+ * punch; then the tail: the note (F#1 / G1) driven square, its harmonics held up 30-35 dB under it out to 8-16 kHz (the
+ * comb), for 1.1 beats. RAWSTYLE: lower screech, a bit of even-harmonic warmth; RAW SCREECH: higher, brighter; FAKEDROP:
+ * G1, symmetric (odd harmonics only), brighter 2-4 kHz. end = where the punch is cut (beats), duck = the body's level
+ * under it. */
+K.rawstyle.scr={from:1900,to:760,t:.03,lvl:2.0,post:.55,end:.37,duck:.12,grit:1.4};K.rawstyle.b2=.12;K.rawstyle.tin=.17;K.rawstyle.comb={hp:700,lvl:.16,shelf:[4500,11]};K.rawstyle.beats=1;K.rawstyle.shelf=[3000,3];
+K.rawscreech.scr={from:2800,to:1140,t:.015,lvl:2.2,post:.65,end:.40,duck:.1,grit:1.6};K.rawscreech.b2=.08;K.rawscreech.tin=.17;K.rawscreech.comb={hp:800,lvl:.2,shelf:[4500,11]};K.rawscreech.beats=1;K.rawscreech.shelf=[3500,5];
+K.fakedrop.scr={from:1700,to:1000,t:.05,lvl:2.0,post:.55,end:.40,duck:.12,grit:1.4};K.fakedrop.beats=1;K.fakedrop.tin=.15;K.fakedrop.comb={hp:900,lvl:.2,shelf:[4000,10]};K.fakedrop.shelf=[2800,5];
 K.hardstyle.scr={from:3600,to:680,t:.08,lvl:1.0,post:.45};K.hardstyle.shelf=[3500,9];   // KICK-FORGE-05: the screech: a tone falling 3.6 kHz -> 680 Hz driven with the body (the rawstyle 'tok'), then a presence shelf
 K.harder.beats=1;K.harder.b2=.3;K.harder.punch={k:20,b:.3,hz:1800,q:.8,lvl:2.5,hold:.045,fade:.02,duck:.35};K.rumble.sub=.4;          // tail = 0.98 of a beat (minus its fade) at DECAY 50
 const OLD={dist:'hardpunch',hard:'hardpunch'};                          // the kicks before KICK-FORGE-01 (old RUMBLE is the new one)
@@ -1877,6 +1891,8 @@ const shapeEnv=(T,p,n,cap)=>{const end=Math.min(cap,T*Math.pow(9.21,1/p)),c=new 
 const fCurveL=(m,tr,mul)=>{const key='L'+[m.f0,m.a1,m.t1,m.a2,m.t2,tr.toFixed(2),mul].join('|');let c=curves.get(key);if(!c){c=new Float32Array(181);for(let i=0;i<181;i++){const tm=i*.5;c[i]=mul*m.f0*(1+m.a1*tr*Math.exp(-tm/m.t1)+m.a2*Math.exp(-tm/m.t2));}c[180]=mul*m.f0;curves.set(key,c);}return c;};
 const fH=(m,t,tl,tr)=>{const tm=t*1000;return m.f0*(1+(m.sweep-1)*tr*Math.exp(-tm/m.sweepT)+.08*Math.exp(-tm/(m.sweepT*3)))*Math.pow(2,m.bend*Math.min(1,t/tl)/12);};
 
+// KICK-FORGE-09: one second of noise per audio context (the grit in a rawstyle punch)
+function kickNoise(ctx){if(kickNoise.ctx===ctx&&kickNoise.b)return kickNoise.b;const sr=ctx.sampleRate,b=ctx.createBuffer(1,sr,sr),d=b.getChannelData(0);let s=0x2545F491|0;for(let i=0;i<sr;i++){s^=s<<13;s^=s>>>17;s^=s<<5;d[i]=(s>>>0)/4294967296*2-1;}kickNoise.ctx=ctx;kickNoise.b=b;return b;}
 // The kick's persistent tails: one small room and one rumble per audio context, fed by every hit of a kick that has one.
 function makeIR(ctx,kind){
   const sr=ctx.sampleRate,len=Math.round(sr*(kind==='room'?.4:1.25)),b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);
@@ -1997,8 +2013,12 @@ globalThis.acidKickHit=function(X){
     for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
     o.frequency.setValueCurveAtTime(c1,time,.06);o.frequency.setValueCurveAtTime(c2,time+.0605,tEnd-.0605);
     const env=gain(0),ec=new Float32Array(48);for(let i=0;i<48;i++)ec[i]=Math.exp(-3.4539*(i/47*5*fd)/fd);ec[47]=0;
-    const PD=m.punch?m.punch.duck:1,PT_=m.punch?m.punch.hold+m.punch.fade:.001;   // under the punch the body comes in late
-    env.gain.setValueAtTime(0,time);env.gain.linearRampToValueAtTime(PD,time+.001);if(m.punch)env.gain.linearRampToValueAtTime(1,time+PT_);env.gain.setValueAtTime(1,time+tl);env.gain.setValueCurveAtTime(ec,time+tl+.0001,5*fd);
+    const SW=m.scr&&m.scr.end?Math.min(tl*.8,m.scr.end*4*(X.stepDur||.107)):0;   // KICK-FORGE-09: the screech's punch window
+    const PD=SW?m.scr.duck:m.punch?m.punch.duck:1,PT_=SW||(m.punch?m.punch.hold+m.punch.fade:.001);   // under the punch the body comes in late
+    // KICK-FORGE-09: tin = how hard the body goes into the drive once the punch is over (the rawstyle tail is a saturated note,
+    // not a square: its 3rd harmonic ~15 dB down, the 5th ~28); the punch stays hard because the screech and grit drive it
+    const T1=m.tin||1;
+    env.gain.setValueAtTime(0,time);env.gain.linearRampToValueAtTime(PD*T1,time+.001);if(SW)env.gain.exponentialRampToValueAtTime(T1,time+PT_);else if(m.punch)env.gain.linearRampToValueAtTime(1,time+PT_);env.gain.setValueAtTime(T1,time+tl);env.gain.setValueCurveAtTime(T1===1?ec:ec.map(v=>v*T1),time+tl+.0001,5*fd);
     const vg=gain(.6+.4*HV),e1=bq('peaking',m.pre1Hz*P,m.pre1Q,m.pre1Db),p1=gain(1/3),s1=shaper(curve('h1'+(m.g1*kp).toFixed(2),x=>Math.tanh(m.g1*kp*3*x+.15)-Math.tanh(.15)),'2x');
     const e2=bq('peaking',m.pre2Hz*Math.sqrt(P),m.pre2Q,m.pre2Db),p2=gain(1/3),b2=m.b2||0,s2=shaper(curve('h2'+(m.g2*kp).toFixed(2)+'|'+m.hardClip+'|'+b2,x=>{const G2=m.g2*kp*3,t=Math.tanh(G2*(x+b2))-Math.tanh(G2*b2);return (1-m.hardClip)*t+m.hardClip*clampN(1.6*t,-1,1);}),'2x');
     const lp=bq('lowpass',clampN(KS(m.lpHz)*Math.pow(2,T/30),2000,16000),.707),mid=bq('peaking',KS(m.midHz),.9,m.midDb+T/15),bodyG=gain(.6);
@@ -2006,13 +2026,23 @@ globalThis.acidKickHit=function(X){
       const S=m.scr,so=ctx.createOscillator(),sg=gain(0),nS=40,sc=new Float32Array(nS),sl_=S.lvl*k1*(.6+.4*HV);so.type='sine';so.detune.value=cents;
       for(let i=0;i<nS;i++){const u=i/(nS-1);sc[i]=S.to+(S.from-S.to)*Math.pow(1-u,2.2);}
       so.frequency.setValueCurveAtTime(sc,time,S.t);so.frequency.setValueAtTime(S.to,time+S.t+.0005);
-      sg.gain.setValueAtTime(0,time);sg.gain.linearRampToValueAtTime(sl_,time+.001);sg.gain.setValueAtTime(sl_,time+tl);sg.gain.setValueCurveAtTime(ec.map(v=>v*sl_),time+tl+.0001,5*fd);
+      sg.gain.setValueAtTime(0,time);sg.gain.linearRampToValueAtTime(sl_,time+.001);
+      if(SW){sg.gain.setValueAtTime(sl_,time+SW);sg.gain.linearRampToValueAtTime(0,time+SW+.008);}   // cut at the end of the punch
+      else{sg.gain.setValueAtTime(sl_,time+tl);sg.gain.setValueCurveAtTime(ec.map(v=>v*sl_),time+tl+.0001,5*fd);}
       so.connect(sg);sg.connect(vg);
+      if(S.grit&&SW){// KICK-FORGE-09: noise into the same drive for the punch only: the dense, noisy part of a rawstyle punch
+        const ns=ctx.createBufferSource(),nh=bq('highpass',KS(600),.7),ng=gain(0),gl=S.grit*k1*(.6+.4*HV);ns.buffer=kickNoise(ctx);ns.loop=true;
+        ng.gain.setValueAtTime(0,time);ng.gain.linearRampToValueAtTime(gl,time+.002);ng.gain.setValueAtTime(gl,time+SW);ng.gain.linearRampToValueAtTime(0,time+SW+.008);
+        ns.connect(nh);nh.connect(ng);ng.connect(vg);ns.start(time,Math.random()*.5);ns.stop(time+SW+.02);track(ns);}
       if(S.post){const sd=shaper(curve('sp3',x=>Math.tanh(3*x)/Math.tanh(3)),'2x'),sp=gain(S.post*(.6+.4*HV)),sh2=bq('highpass',KT(400),.7);sg.connect(sd);align(sd,1).connect(sh2);sh2.connect(sp);sp.connect(hp);}   // and on top, driven on its own
       so.start(time);so.stop(time+tEnd+.01);track(so);}
     o.connect(env);env.connect(vg);vg.connect(e1);e1.connect(p1);p1.connect(s1);s1.connect(e2);e2.connect(p2);p2.connect(s2);s2.connect(lp);lp.connect(mid);if(m.shelf){const sh=bq('highshelf',KS(m.shelf[0]),.707,m.shelf[1]+T/10);mid.connect(sh);sh.connect(bodyG);}else mid.connect(bodyG);bodyG.connect(hp);
-    const sl=bq('lowpass',KT(90),.707),senv=gain(0);senv.gain.setValueAtTime(0,time);senv.gain.linearRampToValueAtTime(m.subLvl*PD,time+.001);if(m.punch)senv.gain.linearRampToValueAtTime(m.subLvl,time+PT_);senv.gain.setValueAtTime(m.subLvl,time+tl);
+    const sl=bq('lowpass',KT(90),.707),senv=gain(0);senv.gain.setValueAtTime(0,time);senv.gain.linearRampToValueAtTime(m.subLvl*PD,time+.001);if(SW)senv.gain.exponentialRampToValueAtTime(m.subLvl,time+PT_);else if(m.punch)senv.gain.linearRampToValueAtTime(m.subLvl,time+PT_);senv.gain.setValueAtTime(m.subLvl,time+tl);
     senv.gain.setValueCurveAtTime(ec.map(v=>v*m.subLvl),time+tl+.0001,5*fd);align(o,2).connect(sl);sl.connect(senv);senv.connect(hp);
+    if(m.comb&&SW){// KICK-FORGE-09: the tail's comb: the note clipped square, only its top kept (one burst of highs per edge), from the end of the punch
+      const cs=shaper(curve('cb400',x=>Math.tanh(400*x)),'2x'),c1_=bq('highpass',KT(m.comb.hp),.7),c2_=bq('highpass',KT(m.comb.hp),.7),cg=gain(0),cl=m.comb.lvl*(.7+.3*HV);
+      cg.gain.setValueAtTime(0,time);cg.gain.setValueAtTime(0,time+SW);cg.gain.linearRampToValueAtTime(cl,time+SW+.006);cg.gain.setValueAtTime(cl,time+tl);cg.gain.setValueCurveAtTime(ec.map(v=>v*cl),time+tl+.0001,5*fd);
+      o.connect(cs);align(cs,1).connect(c1_);c1_.connect(c2_);if(m.comb.shelf){const c3_=bq('highshelf',KS(m.comb.shelf[0]),.707,m.comb.shelf[1]);c2_.connect(c3_);c3_.connect(cg);}else c2_.connect(cg);cg.connect(hp);}
     if(m.punch){// HARDER's first ~50 ms: the body driven much harder and kept to the mids (the dense, bright punch)
       const P=m.punch,pd=shaper(curve('pu'+P.k+'|'+P.b,x=>Math.tanh(P.k*x+P.b)-Math.tanh(P.b)),'2x'),pb=bq('bandpass',KT(P.hz),P.q),pe=gain(0),pc=new Float32Array(24),pl=P.lvl*k1*(.6+.4*HV);
       for(let i=0;i<24;i++)pc[i]=pl*Math.exp(-6.91*i/23);pc[23]=0;
@@ -2437,7 +2467,7 @@ globalThis.acidSCHit=function(X){
   function defaultState(){return {
     v:3,bpm:140,currentPattern:0,chain:[0],chainIndex:0,lastPresetName:'Techno Rumble',lastPresetType:'techno',patterns:Array.from({length:8},()=>createEmptyPattern()),params:clone(DEFAULT_PARAMS),
     samplesMeta:{kick:null,snare:null,hat:null,clap:null},sampleRefs:{kick:null,snare:null,hat:null,clap:null},mutes:Object.fromEntries(TRACKS.map(t=>[t,false])),solos:Object.fromEntries(TRACKS.map(t=>[t,false])),patternNames:Array(8).fill(''),
-    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({})
+    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,v:2,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({})
   };}
   function cleanClip(raw){
     if(!object(raw)||!Array.isArray(raw.patterns)||!raw.patterns.length)return null;
@@ -2504,7 +2534,10 @@ globalThis.acidSCHit=function(X){
       });
     }
     const kb=raw.kickBank;
-    if(object(kb)){d.kickBank.active=['original',...KICK_PRESETS.map(k=>k.id)].includes(kb.active)?kb.active:'original';d.kickBank.followSong=kb.followSong!==false;d.kickBank.patches=d.kickBank.patches.map(k=>{
+    if(object(kb)){d.kickBank.active=['original',...KICK_PRESETS.map(k=>k.id)].includes(kb.active)?kb.active:'original';
+      /* KICK-BANK-03 (build 25): a first start used to put the kick on BUILD A (shorter, quieter, low end cut), so the kick picked
+       * on the KICK screen was never heard as itself. Once, a bank still on BUILD A goes to ORIGINAL; moments keep their own kick. */
+      if(!(kb.v>=2)&&d.kickBank.active==='build-A')d.kickBank.active='original';d.kickBank.followSong=kb.followSong!==false;d.kickBank.patches=d.kickBank.patches.map(k=>{
       const r=kb.patches?.find?.(x=>x?.id===k.id);if(!r)return k;
       const F8=['tune','decay','tone','punch','trans','hp','drive','gain'],same=o=>o&&F8.every((f,i)=>r[f]===o[i]);if(same(OLD_KICKS[k.id])||same(PREV_KICKS[k.id]))return {...k,sampleId:typeof r.sampleId==='string'?r.sampleId:null};
       const out={...k,sampleId:typeof r.sampleId==='string'?r.sampleId:null};for(const p of ['tune','decay','tone','punch','trans','drive'])out[p]=clamp(finite(r[p],k[p]),0,100);out.hp=clamp(finite(r.hp,k.hp),20,300);out.gain=clamp(finite(r.gain,k.gain),.05,1.5);return out;
@@ -3883,7 +3916,7 @@ async function loadState(){
   try{const local=localStorage.getItem(STORAGE_KEY);if(local)data=JSON.parse(local);else{const old=localStorage.getItem('acid-master-blaster-x-v3-1')||localStorage.getItem('acid-master-blaster-x-v3')||localStorage.getItem(LEGACY_STORAGE_KEY);if(old){data=JSON.parse(old);legacy=true;}}}catch(e){_xLog.warn('Local state read failed',e);}
   try{const db=await dbRead('project','current-v3-2')||await dbRead('project','current-v3-1');if(db&&(!data||!legacy&&(db._savedAt||0)>(data._savedAt||0)))data=db;const assets=await dbRead('assets');for(const a of assets||[])if(a?.bytes instanceof ArrayBuffer)engine.assets.set(a.id,{...a,buffer:null});}catch(e){status('Storage read issue: '+e.message);}
   if(data){APP.state=C.validateState(data);if(legacy){try{const scenes=JSON.parse(localStorage.getItem('acid-x-scenes-v1')||'null');if(Array.isArray(scenes))APP.state=C.validateState({...APP.state,scenes});}catch{}status('Legacy project imported; original save left untouched.');}}
-  else{APP.state.song.sections=[];APP.state.song.title='My song';APP.state.patterns[0]=AcidPresets.patternFromPreset('Hard Acid Techno');APP.state.patternNames[0]='ACID LOOP';APP.state.kickBank.active='build-A';APP.state.bpm=140;Object.assign(APP.state.params.syn,AcidVoice.CLASSIC);{const m=activeMix();m.bass.echo=18;m.bass.space=5;}}
+  else{APP.state.song.sections=[];APP.state.song.title='My song';APP.state.patterns[0]=AcidPresets.patternFromPreset('Hard Acid Techno');APP.state.patternNames[0]='ACID LOOP';APP.state.bpm=140;Object.assign(APP.state.params.syn,AcidVoice.CLASSIC);{const m=activeMix();m.bass.echo=18;m.bass.space=5;}}
   APP.runtime.song.selected=APP.state.song.sections[0]?.id||null;APP.runtime.stepOct=APP.state.stepOct;return !!data;
 }
 async function saveState(){const payload={...APP.state,_savedAt:Date.now()};let localOK=false,dbOK=false;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(payload));localOK=true;}catch{}try{await dbWrite('project',payload,'current-v3-2');dbOK=true;}catch{}if(!localOK&&!dbOK){$('store-status').textContent='SAVE JSON REQUIRED';status('Browser save unavailable · use More → Project → Save project');return false;}$('store-status').textContent='saved';return true;}
