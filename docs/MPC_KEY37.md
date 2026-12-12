@@ -170,3 +170,19 @@ Source: `tools/mpc_key37.js` (inserted into `web/acidx.html` by `tools/patch_mpc
   16-bit copies.
 - KICK-FORGE-10 also removed a duplicate INDUSTRIAL level entry (the later one won).
 - APP-NAME-01: the launcher label is "Acid Ultima X" (was "ACID-X N"); the package id is unchanged, so it updates in place.
+
+# Build 27 — the kicks sound as they did through build 23
+
+- KICK-VOICE-01: through build 23 every kick was heard through BUILD A (the bank's default): 5 semitones up, DECAY 22,
+  TONE 40, PUNCH 45, TRANS 55, low cut 60 Hz, gain 0.6 (DRIVE 25 on the layered kicks only). Build 24 re-centred BUILD A
+  5 semitones down and build 25 made ORIGINAL the default, so every kick came out 4-8 semitones lower (fundamentals
+  41-61 Hz instead of 55-82 Hz), 1.2-1.9x longer, 2-4 dB hotter into the drum bus, with its weight moved from 60-120 Hz
+  (the loudest band on 16 of 19 kicks) to below 60 Hz. He reported that a lot of the kicks no longer sounded good.
+  That voicing is now each kick's own (HOME): the KICK screen at its defaults plays the kick as heard through build 23.
+  The pitch is part of the note on every bank kick (BUILD A = its build-23 pitch exactly; the filters that followed TUNE
+  in build 23 follow it, the build-24 pitch-following filters stay where designed); the rest applies to ORIGINAL (BUILD /
+  DROP carry their own settings, so BUILD A now sounds nearly the same as ORIGINAL and DROP is the fuller, longer kick).
+  Measured against build 23 as heard (16 kicks): same notes, same lengths, band balance within ~1-3 dB, 20 ms envelope
+  within 0.1-2.5 dB (build 26: 5-27 dB), level within ~1 dB. RAWSTYLE, RAW SCREECH, FAKEDROP, INDUSTRIAL and RUMBLE,
+  built from his reference files in ORIGINAL, keep their own sound (levels brought ~2 dB toward the others). Pitch-safe
+  as in build 24 (mean ±0.5 dB at ±12).

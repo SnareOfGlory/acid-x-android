@@ -39,7 +39,7 @@ const K={
   hardcore:  H(61.7,  9,     5,   .14, .04, 22, 260, 1,   6,  8, 1100, 1.6, 6, .8,  8000, 2800, 2.5, .45, -.5)
 };
 // level of each kick, measured at the default knobs: every kick hits as loud as the old CLASSIC (RMS of its first 100 ms)
-const KG={rawscreech:0.6,fakedrop:0.6,hardtechno:0.55,rumble:0.43,harder:0.822,classic:0.575,dnbpunch:0.686,dnbheavy:0.561,roller:0.514,neuro:0.628,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.58,hardpunch:0.539,hardstyle:0.6,rawstyle:0.641,gabber:0.617,hardcore:0.595};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
+const KG={rawscreech:0.471,fakedrop:0.482,hardtechno:0.55,rumble:0.375,harder:1.3,classic:0.575,dnbpunch:0.744,dnbheavy:0.561,roller:0.514,neuro:0.673,'909':0.589,'808':0.537,deep:0.581,house:0.626,techno:0.653,industrial:0.58,hardpunch:0.515,hardstyle:0.554,rawstyle:0.521,gabber:0.617,hardcore:0.568};   // KICK-FORGE-08: re-levelled where lining the layers up moved a kick 0.4 dB or more
 // TRACE KICK-FORGE-02: hard techno, rumble and harder kicks, measured from the reference samples he sent (8 hardcore
 // techno kicks, 9 rumble kicks at 140, one harder kick at 160): a tone held at full level for most of a beat (the
 // length follows the tempo), the pitch drop copied from the references (multiples of the note, every 2 ms for 200 ms),
@@ -140,15 +140,25 @@ const RISE=(()=>{const c=new Float32Array(64);for(let i=0;i<64;i++){const t=i/63
 
 /* One kick hit into `out` (the hit's own gain, which the next kick fades out). Returns the time the hit has ended. */
 const ID_CURVE=new Float32Array([-1,1]);
+/* KICK-VOICE-01 (build 27): through build 23 every kick was heard through BUILD A (the bank's default): 5 semitones up,
+ * DECAY 22, TONE 40, PUNCH 45, TRANS 55, low cut 60 Hz, gain 0.6 (DRIVE 25 on the layered kicks only). Builds 24-25 took
+ * that away (BUILD A re-centred 5 semitones down, then ORIGINAL as the default): every kick came out 4-8 semitones lower,
+ * 1.2-1.9x longer, 2-4 dB hotter into the drum bus, its weight moved from 60-120 Hz to below 60 Hz. That voicing is now
+ * each kick's own (HOME): KICK screen at its defaults = the kick as heard through build 23. The pitch is part of the note
+ * (on every bank kick; the pitch-following filters stay where they were designed, as in build 23); the rest is the
+ * ORIGINAL kick's (BUILD / DROP carry their own). The kicks built from his reference files in ORIGINAL keep their own. */
+const HOME={st:5,D:Math.pow(2,(22-50)/40),k1:45/60,tr:.05,T:-30,hp:60,lv:.6,drv:25},OWN_VOICE=new Set(['rawstyle','rawscreech','fakedrop','industrial','rumble']);
 globalThis.acidKickHit=function(X){
   const {ctx,eng,id,time,step,patch,p,out,get,PR,HV,rnd,keep,track}=X;   // X.stepDur: one 16th, for the sustained kicks
   const m=K[id]||K.classic,k=patch||p.kick,sr=ctx.sampleRate;
-  const tune=get('tune',k.tune),dec=get('decay',k.decay),punch=get('punch',k.punch),trans=get('trans',k.trans),tone=get('tone',k.tone??70),drv=patch?patch.drive:40,
-    DRV=Math.sqrt(Math.max(5,drv)/40);   // KICK-BANK-02: a BUILD / DROP kick's DRIVE now drives every kick type (it only reached the layered ones); 40 = as designed
-  const st=clampN(((tune??30)-30)*.25,-8,10),P=Math.pow(2,st/12)*PR,cents=1200*Math.log2(P)+(rnd(.0017)-1)*1700;
-  const lenMul=step.len>1?Math.pow(Math.min(step.len,4),.6):1,D=Math.min(3,Math.pow(2,((dec??50)-50)/40)*lenMul);
-  const k1=clampN((punch??60)/60,0,1.67),tr=Math.round((.5+(trans??50)/100)*(.85+.15*HV)*50)/50,acc=step.a?1.12:1;
-  const T=(tone??70)-70;                                    // TONE 70 (the default) = the kick as designed
+  const H_=OWN_VOICE.has(id)||!K[id]?null:HOME,O_=H_&&!patch?H_:null;   // KICK-VOICE-01: H_ = its home voicing, O_ = on the ORIGINAL kick
+  const tune=get('tune',k.tune),dec=get('decay',k.decay),punch=get('punch',k.punch),trans=get('trans',k.trans),tone=get('tone',k.tone??70),drv0=patch?patch.drive:40,
+    DRV=Math.sqrt(Math.max(5,drv0)/40),   // KICK-BANK-02: a BUILD / DROP kick's DRIVE now drives every kick type (it only reached the layered ones); 40 = as designed
+    drv=O_?O_.drv:drv0;                   // the layered kicks' own drive (ORIGINAL at home: 25, as through build 23)
+  const st=clampN(((tune??30)-30)*.25,-8,10),P=Math.pow(2,st/12)*PR,PH=P*(H_?Math.pow(2,H_.st/12):1),cents=1200*Math.log2(PH)+(rnd(.0017)-1)*1700;   // PH: the note's ratio with its home pitch (the filters that followed TUNE in build 23 follow it)
+  const lenMul=step.len>1?Math.pow(Math.min(step.len,4),.6):1,D=Math.min(3,Math.pow(2,((dec??50)-50)/40)*lenMul*(O_?O_.D:1));
+  const k1=clampN((punch??60)/60,0,1.67)*(O_?O_.k1:1),tr=Math.round((.5+(trans??50)/100+(O_?O_.tr:0))*(.85+.15*HV)*50)/50,acc=step.a?1.12:1;
+  const T=(tone??70)-70+(O_?O_.T:0);                       // TONE 70 (the default) = the kick as designed (at home: as heard through build 23)
   const node=(f)=>{const n=f();keep.push(n);return n;};
   const gain=v=>node(()=>{const g=ctx.createGain();g.gain.value=v;return g;});
   const bq=(type,f,q,db)=>node(()=>{const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=Math.min(sr*.45,f);b.Q.value=q;if(db!==undefined)b.gain.value=db;return b;});
@@ -162,7 +172,7 @@ globalThis.acidKickHit=function(X){
   // two lined up at one pitch and cancelled at another: HARDER, RAWSTYLE, GABBER lost 7-9 dB pitched up an octave. Such a
   // layer now goes through as many straight-line shapers, so every layer is delayed the same at any pitch, in any engine.
   const align=(src,n,amp=2)=>{const a=gain(1/amp);src.connect(a);let x=a;for(let i=0;i<n;i++){const w=shaper(ID_CURVE,'2x');x.connect(w);x=w;}const b=gain(amp);x.connect(b);return b;};
-  const LV=(patch?patch.gain:1)*.9*(KG[id]||1),hp=bq('highpass',Math.max(12,(patch?Math.max(18,patch.hp):24)*Math.min(1,P)),.7),lvl=gain(LV*acc*rnd(.02));hp.connect(lvl);lvl.connect(out);
+  const LV=(patch?patch.gain:(O_?O_.lv:1))*.9*(KG[id]||1),hp=bq('highpass',Math.max(12,(patch?Math.max(18,patch.hp):(O_?O_.hp:24))*Math.min(1,P)),.7),lvl=gain(LV*acc*rnd(.02));hp.connect(lvl);lvl.connect(out);
   let end;
   if(m.sus){
     // ---- sustained (KICK-FORGE-02): held tone -> [+ its reverb] -> drive -> low-pass -> gate at the end of the hold
@@ -202,7 +212,7 @@ globalThis.acidKickHit=function(X){
     const wsum=gain(1/(1+.6*m.sub2)),wsat=shaper(curve('ws'+m.subSat,x=>Math.tanh(m.subSat*x)/Math.tanh(m.subSat)));o.connect(wsat);align(wsat,1).connect(wsum);
     if(o2){const g2=gain(m.sub2/(1+.6*m.sub2));align(o2,1).connect(g2);g2.connect(wsum);}
     const wenv=gain(0);wenv.gain.setValueCurveAtTime(we,time,wEnd);wsum.connect(wenv);
-    const fP=Math.sqrt(P),psh=shaper(curve('p'+m.sh+m.pDrive,punchFn(m.sh,m.pDrive)),'2x'),h1=bq('highpass',m.pHP*fP,.6),h2=bq('highpass',m.pHP*fP,.9),lpf=clampN(KS(m.pLP)*Math.pow(2,T/30),400,9000),lp=bq('lowpass',lpf,.707),lp2=bq('lowpass',lpf*1.3,.6);
+    const fP=Math.sqrt(PH),psh=shaper(curve('p'+m.sh+m.pDrive,punchFn(m.sh,m.pDrive)),'2x'),h1=bq('highpass',m.pHP*fP,.6),h2=bq('highpass',m.pHP*fP,.9),lpf=clampN(KS(m.pLP)*Math.pow(2,T/30),400,9000),lp=bq('lowpass',lpf,.707),lp2=bq('lowpass',lpf*1.3,.6);
     const penv=gain(0),pl=m.pLvl*k1*(.6+.4*HV)*(step.a?1.15:1);penv.gain.setValueCurveAtTime(pe.map(v=>v*pl),time,pEnd);
     o.connect(psh);psh.connect(h1);h1.connect(h2);h2.connect(lp);lp.connect(lp2);lp2.connect(penv);
     // finish: 1 ms fade-in, mud cut, presence, soft clip (input headroom x3)
@@ -228,8 +238,8 @@ globalThis.acidKickHit=function(X){
     // not a square: its 3rd harmonic ~15 dB down, the 5th ~28); the punch stays hard because the screech and grit drive it
     const T1=m.tin||1;
     env.gain.setValueAtTime(0,time);env.gain.linearRampToValueAtTime(PD*T1,time+.001);if(SW)env.gain.exponentialRampToValueAtTime(T1,time+PT_);else if(m.punch)env.gain.linearRampToValueAtTime(1,time+PT_);env.gain.setValueAtTime(T1,time+tl);env.gain.setValueCurveAtTime(T1===1?ec:ec.map(v=>v*T1),time+tl+.0001,5*fd);
-    const vg=gain(.6+.4*HV),e1=bq('peaking',m.pre1Hz*P,m.pre1Q,m.pre1Db),p1=gain(1/3),s1=shaper(curve('h1'+(m.g1*kp).toFixed(2),x=>Math.tanh(m.g1*kp*3*x+.15)-Math.tanh(.15)),'2x');
-    const e2=bq('peaking',m.pre2Hz*Math.sqrt(P),m.pre2Q,m.pre2Db),p2=gain(1/3),b2=m.b2||0,s2=shaper(curve('h2'+(m.g2*kp).toFixed(2)+'|'+m.hardClip+'|'+b2,x=>{const G2=m.g2*kp*3,t=Math.tanh(G2*(x+b2))-Math.tanh(G2*b2);return (1-m.hardClip)*t+m.hardClip*clampN(1.6*t,-1,1);}),'2x');
+    const vg=gain(.6+.4*HV),e1=bq('peaking',m.pre1Hz*PH,m.pre1Q,m.pre1Db),p1=gain(1/3),s1=shaper(curve('h1'+(m.g1*kp).toFixed(2),x=>Math.tanh(m.g1*kp*3*x+.15)-Math.tanh(.15)),'2x');
+    const e2=bq('peaking',m.pre2Hz*Math.sqrt(PH),m.pre2Q,m.pre2Db),p2=gain(1/3),b2=m.b2||0,s2=shaper(curve('h2'+(m.g2*kp).toFixed(2)+'|'+m.hardClip+'|'+b2,x=>{const G2=m.g2*kp*3,t=Math.tanh(G2*(x+b2))-Math.tanh(G2*b2);return (1-m.hardClip)*t+m.hardClip*clampN(1.6*t,-1,1);}),'2x');
     const lp=bq('lowpass',clampN(KS(m.lpHz)*Math.pow(2,T/30),2000,16000),.707),mid=bq('peaking',KS(m.midHz),.9,m.midDb+T/15),bodyG=gain(.6);
     if(m.scr){// the screech: its own tone into the same drive as the body, so the two grind against each other
       const S=m.scr,so=ctx.createOscillator(),sg=gain(0),nS=40,sc=new Float32Array(nS),sl_=S.lvl*k1*(.6+.4*HV);so.type='sine';so.detune.value=cents;
