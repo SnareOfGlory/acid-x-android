@@ -35,6 +35,7 @@
     const file = new File([bytes], name || 'audio', { type: mime || '' });
     await ensureAudio();
     if (purpose === 'sample') { await loadDrumSample(arg, file); }
+    else if (purpose === 'kickpad') { const a = await addAudioFile(file), k = APP.state.kickBank.patches.find(x => x.id === arg); if (k) { k.sampleId = a.id; commit(false); toast('SAMPLE ON ' + arg.toUpperCase().replace('-', ' ')); } }
     else if (purpose === 'deck') {
       engine.stopDeck(); const a = await addAudioFile(file);
       engine.deck.buffer = a.buffer; engine.deck.assetId = a.id; engine.deck.offset = 0; UI.deckBpm = null; toast('DECK: ' + a.name.toUpperCase());
@@ -168,8 +169,47 @@
       r += Math.ceil(ms.length / 3);
     }
     const m = L.find(x => x.id === cur) || L[0];
-    items.push(T([0, r, 12, 1], m.name + ' · ' + m.desc + '. PITCH, DECAY, TONE and PUNCH on the kick lane still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(46);
+    items.push(T([0, r, 12, 1], m.name + ' · ' + m.desc + '. PITCH, DECAY, TONE and PUNCH on the kick lane still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(46); r++;
+    // TRACE KICK-FORGE-UNIFY-01 (build 30): the BUILD / DROP kicks (the kick bank, on LOOPS until now) are a group here, with their
+    // pad samples: every kick choice in one place. ORIGINAL = the kick picked above; BUILD = it lighter; DROP = it heavier.
+    const kb = APP.state.kickBank, act = kb.active, pk = APP.runtime.pendingKick, sel = APP.runtime.bankAuditionId || act, KC = '#ff7a45';
+    items.push(T([0, r, 12, 1], 'BUILD · DROP · the kick above played lighter (BUILD) or heavier (DROP); a moment picks one', { size: 9.5, hue: DIM })); rows.push(22); r++;
+    items.push(B([0, r, 4, 1], 'ORIGINAL', 'NATIVE.kickTap("original")', { sub: m.name, on: act === 'original', blink: pk === 'original', hue: KC }));
+    items.push(B([4, r, 4, 1], 'PAD SAMPLE', sel === 'original' ? '@pick:sample:kick' : '@pick:kickpad:' + sel, { style: 'chip', sub: sel === 'original' ? 'ON THE LANE' : sel.toUpperCase().replace('-', ' ') }));
+    items.push(B([8, r, 4, 1], 'RESET PAD', 'NATIVE.kickPadReset()', { style: 'chip', hue: RED, sub: sel === 'original' ? 'CLEAR LANE SAMPLE' : 'SYNTH AGAIN' })); rows.push(44); r++;
+    ['build', 'drop'].forEach(role => {
+      kb.patches.filter(k => k.role === role).forEach((k, i) => items.push(B([i * 3, r, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')',
+        { sub: k.name + (k.sampleId ? ' *' : ''), on: act === k.id, blink: pk === k.id, hue: KC })));
+      rows.push(44); r++;
+    });
+    const kp = kb.patches.find(k => k.id === sel), smp = kp && kp.sampleId && engine.assets.get(kp.sampleId);
+    items.push(T([0, r, 12, 1], kp ? kp.id.toUpperCase().replace('-', ' ') + ' · ' + kp.desc + (smp ? ' · pad sample: ' + smp.name : '') : 'ORIGINAL · the kick you picked above, as you set it', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(40);
     return { cols: 12, rows, items };
+  }
+  N.kickPadReset = () => {
+    const id = APP.runtime.bankAuditionId || APP.state.kickBank.active, kb = APP.state.kickBank;
+    if (id === 'original') return N.sampleClear('kick');
+    const i = kb.patches.findIndex(k => k.id === id); if (i < 0) return;
+    kb.patches[i] = { ...KICK_PRESETS[i], sampleId: null }; commit(false); toast(id.toUpperCase().replace('-', ' ') + ': SYNTH PATCH AGAIN');
+  };
+
+  // ---------------- KEY (TRACE SCALE-DICE-01): the key part of the JAM key + dice pill ----------------
+  N.diceMutate = () => mutateRiff();
+  N.diceNew = () => newRiff();
+  N.scaleSet = (root, mode) => { setScale(root, mode); };
+  N.scaleOff = () => scaleOff();
+  function scale() {
+    const sc = APP.state.params.scale, on = sc.lock && sc.mode !== 'chromatic', items = [];
+    items.push(T([0, 0, 9, 1], 'KEY · ' + scaleLabel() + ' · the 303 lines, the dice and new notes stay in it', { size: 11, hue: ACID }));
+    items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
+    const modes = Object.keys(C.SCALE_INTERVALS).filter(m => m !== 'chromatic');
+    modes.forEach((m, i) => items.push(B([(i % 4) * 3, 1 + Math.floor(i / 4), 3, 1], m.toUpperCase(), 'NATIVE.scaleSet(null,' + q(m) + ')', { style: 'chip', on: on && sc.mode === m })));
+    NOTE_NAMES.forEach((n, i) => items.push(B([(i % 6) * 2, 3 + Math.floor(i / 6), 2, 1], n, 'NATIVE.scaleSet(' + i + ',' + q(on ? sc.mode : 'minor') + ')', { style: 'chip', on: on && sc.root === i })));
+    items.push(B([0, 5, 4, 1], 'KEY OFF', 'NATIVE.scaleOff()', { style: 'chip', on: !on }));
+    items.push(B([4, 5, 4, 1], '🎲 CHANGE SOME', 'NATIVE.diceMutate()', { hue: ACID, sub: '15-25 % of the line' }));
+    items.push(B([8, 5, 4, 1], '🎲 NEW LINE', 'NATIVE.diceNew()', { hue: ACID, sub: 'keeps the sound' }));
+    items.push(T([0, 6, 12, 1], 'Picking a key moves notes that are off it into it (UNDO puts them back). The dice works on the TB line you last picked (303 or TB 2). On JAM: tap 🎲 to change some notes, hold it for a whole new line.', { size: 9, hue: DIM, wrap: true }));
+    return { cols: 12, rows: [36, 40, 40, 40, 40, 46, 52], items };
   }
 
   // ---------------- DECK ----------------
@@ -292,6 +332,7 @@
   N.motionClear = () => { const p = APP.state.patterns[APP.state.currentPattern]; if (!(p.motion || p.motion2 || p.dmotion)) return; delete p.motion; delete p.motion2; delete p.dmotion; commit(false); toast('MOTION CLEARED FROM THIS LOOP'); };
   // a finger on a lane knob: what it records is the knob's own parameter
   N.knobGrab = (t, i, on) => {
+    if (laneLockTarget(t)) return;   // a held step's knobs are locks, not motion
     const S = trkSpecs(t), k = [...S.main, ...S.extra][i]; if (!k) return;
     const key = { CUTOFF: 'cutoff', DECAY: 'decay', RESO: 'res', 'ENV MOD': 'env', ACCENT: 'accent', DRIVE: 'drive' }[k.label];
     if ((t === 'bass' || t === 'acid2') && key && k.min === 0 && k.max === 100) { SYNT.cat = t === 'acid2' ? 'syn2' : 'syn'; DOCK.touching[key] = !!on; if (!on && DOCK.motionRec) commit(false); }
@@ -358,7 +399,7 @@
     return { cols: 12, rows, items, live: true };
   }
 
-  const more = { vox, eleven, samples, deck, midi, jamseg, enh, kicks, mpcsetup };
+  const more = { vox, eleven, samples, deck, midi, jamseg, enh, kicks, mpcsetup, scale };
   const base = N.panel;
   N.panel = name => more[name] ? more[name]() : base(name);
 })();

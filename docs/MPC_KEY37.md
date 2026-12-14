@@ -229,3 +229,22 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
   from a typical groove: the default groove stays within 0.4 dB from GLUE 0 to 100 while its short-term loudness swing
   narrows 12.9 -> 11.4 dB (denser). GLUE 35 is unchanged (byte parity test).
 - SIZE (reverb 1.6-6 s) and MASTER measured fine; unchanged.
+
+# Build 30 — kick selector holds BUILD / DROP; per-track groove; step hold; key + dice
+
+- KICK-FORGE-UNIFY-01: the kick bank (ORIGINAL, BUILD A-D, DROP A-D) and its pad samples (PAD SAMPLE, RESET PAD) are
+  a group in the kick selector: the KICK sheet on the phone (tap the kick lane's sound name), the kick strip's model row on
+  the web. The bank block on LOOPS and the web #mod-kick-bank panel (markup, wiring, 53 CSS selectors) are gone.
+- GROOVE-TRACK-01: the global swing is gone (state, scheduler, jam-bar SWING, sound-panel fader, TB SHUFFLE, MIDI
+  target). Every lane has SHIFT (-50..+50 ms; early shifts are scheduled further ahead so they are never late) and
+  LENGTH (1-32 steps; shorter than the pattern = polymeter) in its knobs; TB's SHUFFLE knob is that line's SHIFT and
+  LAST STEP goes down to 1. Measured: kick SHIFT -30 / +30 moves it -30.4 / +29.6 ms.
+- PLOCK-02: hold a JAM step 0.35 s (phone) or press a web grid step: the lane knobs become that step's knobs, amber:
+  PROB 0-100 %, RATCHET 1-4, then every lockable knob (303: cutoff, decay, reso, env, accent, drive; drums: tone, decay,
+  pitch, velocity, punch / snap). Turning one locks it to the step (step.l) and switches the step on; a double-tap clears
+  that lock; tapping the held step finishes. Steps show locks / probability (amber dot), probability as a dimmer step,
+  ratchets as ticks. Holding a step and turning a knob with another finger works (separate views get separate touches).
+- SCALE-DICE-01: a split pill [KEY | dice] replaces SWING in the web jam bar and sits top right of the JAM grid on the
+  phone. KEY opens the root / mode picker (picking one locks the key and moves off-key notes into it). The dice changes
+  15-25 % of the TB line's sounding notes, slides and accents, every note in key (with no key: the pitches the line
+  already uses); holding it rolls a fresh line in key and keeps the sound. Both through UNDO.

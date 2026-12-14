@@ -682,12 +682,12 @@ globalThis.acidSCHit=function(X){
     syn:{cutoff:50,res:80,env:70,decay:40,accent:50,drive:20,wave:'sawtooth',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     syn2:{cutoff:58,res:72,env:62,decay:30,accent:60,drive:30,wave:'square',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     drm:{kick:{tune:30,decay:50,tone:70,punch:60,trans:50,model:'classic'},snare:{snap:70,tone:70,model:'classic'},hat:{decay:20,tone:70,model:'classic'},clap:{decay:40,tone:70,model:'classic'}},
-    fx:{delay:0,verb:0,vol:70,rave:35,fb:50,size:50,glue:35},deck:{vol:80,speed:100,lo:0,hi:0},clock:{swing:0},scale:{root:0,mode:'chromatic',lock:false},
-    engine:{euclid:Object.fromEntries(TRACKS.map(t=>[t,{p:0,s:16}])),poly:Object.fromEntries(TRACKS.map(t=>[t,null])),arp:{active:false,mode:'up',rate:2,octs:2,gate:50}}
+    fx:{delay:0,verb:0,vol:70,rave:35,fb:50,size:50,glue:35},deck:{vol:80,speed:100,lo:0,hi:0},scale:{root:0,mode:'chromatic',lock:false},
+    engine:{euclid:Object.fromEntries(TRACKS.map(t=>[t,{p:0,s:16}])),poly:Object.fromEntries(TRACKS.map(t=>[t,null])),shift:Object.fromEntries(TRACKS.map(t=>[t,0])),arp:{active:false,mode:'up',rate:2,octs:2,gate:50}}
   };
   function cleanParams(raw){
     const p=object(raw)?raw:{};const d=clone(DEFAULT_PARAMS);
-    for(const cat of ['syn','syn2','fx','deck','clock'])for(const [k,v] of Object.entries(d[cat])){
+    for(const cat of ['syn','syn2','fx','deck'])for(const [k,v] of Object.entries(d[cat])){
       if(typeof v==='number')d[cat][k]=clamp(finite(p[cat]?.[k],v),k==='speed'?50:0,k==='speed'?200:100);
     }
     for(const t of ['kick','snare','hat','clap']){for(const [k,v] of Object.entries(d.drm[t]))if(typeof v==='number')d.drm[t][k]=clamp(finite(p.drm?.[t]?.[k],v),0,100);d.drm[t].model=acidDrumModel(t,p.drm);}
@@ -696,7 +696,7 @@ globalThis.acidSCHit=function(X){
     d.syn.model=p.syn?.model==='ladder-v2'?'ladder-v2':'classic';
     if(['square','sawtooth'].includes(p.syn2?.wave))d.syn2.wave=p.syn2.wave;if(['lowpass','bandpass','highpass'].includes(p.syn2?.filterType))d.syn2.filterType=p.syn2.filterType;d.syn2.model=p.syn2?.model==='ladder-v2'?'ladder-v2':'classic';
     d.scale={root:integer(p.scale?.root,0,11,0),mode:Object.hasOwn(SCALE_INTERVALS,p.scale?.mode)?p.scale.mode:'chromatic',lock:!!p.scale?.lock};
-    for(const t of TRACKS){d.engine.euclid[t]={p:integer(p.engine?.euclid?.[t]?.p,0,NS,0),s:integer(p.engine?.euclid?.[t]?.s,1,NS,16)};d.engine.poly[t]=p.engine?.poly?.[t]?integer(p.engine.poly[t],2,32,16):null;}
+    for(const t of TRACKS){d.engine.euclid[t]={p:integer(p.engine?.euclid?.[t]?.p,0,NS,0),s:integer(p.engine?.euclid?.[t]?.s,1,NS,16)};d.engine.poly[t]=p.engine?.poly?.[t]?integer(p.engine.poly[t],1,32,16):null;d.engine.shift[t]=integer(p.engine?.shift?.[t],-50,50,0);}   /* TRACE GROOVE-TRACK-01: per-track SHIFT (ms) and LENGTH 1-32 replace the global swing */
     const a=p.engine?.arp||{};d.engine.arp={active:!!a.active,mode:['up','down','updown','random','order'].includes(a.mode)?a.mode:'up',rate:[1,2,4,8].includes(a.rate)?a.rate:2,octs:integer(a.octs,1,4,2),gate:integer(a.gate,10,100,50)};
     return d;
   }
@@ -2303,10 +2303,10 @@ function scheduleStep(tick,time){
     if(MV.cur){const mo=moveLane(t,step,idx,tick,time,{params,kickId,refs,stepDur});if(mo){if(mo.skip)continue;if(mo.step)step=mo.step;if(mo.params)params=mo.params;}}
     if(!step?.on||step.rest){if(t==='bass')engine.breakLegato();else if(t==='acid2')engine.breakLegato2?.();continue;}
     const condBar=Math.floor(tick/16);if(!C.evalCondition(step.cond,condBar,r.random)||r.random()>(r.macro.active==='DROP'||MV.cur&&MV.cur.name==='DROP'?1:step.p))continue;
-    const swing=idx%2?stepDur*(params.clock.swing||0)*.0033:0;
+    const shift=(eng?.shift?.[t]||0)/1000;   // TRACE GROOVE-TRACK-01: this track early (-) or late (+), in ms; the global swing is gone
     if(isAcidT(t)){const tr=activeMix()?.[t]?.pitch||0;if(tr)step={...step,n:clamp(step.n+tr,-36,36)};}
     for(let rat=0;rat<(step.r||1);rat++){
-      const when=time+swing+rat*stepDur/(step.r||1);
+      const when=time+shift+rat*stepDur/(step.r||1);
       if(t==='bass')engine.trigger303(step,when,params.syn,stepDur/(step.r||1),{nextTie});else if(t==='acid2')engine.trigger303b(step,when,params.syn2||APP.state.params.syn2,stepDur/(step.r||1),{nextTie});
       else engine.triggerDrum(t,step,when,params.drm,stepDur/(step.r||1),kickId,refs);
     }
@@ -2359,7 +2359,8 @@ const AHEAD_MIN=.06,AHEAD_MAX=.2;
 function schedAhead(s,now){const margin=s.nextNoteTime-now;s.calm??=now;
   if(margin<.015){s.scheduleAheadSec=Math.min(AHEAD_MAX,s.scheduleAheadSec*1.5+.01);s.calm=now;}
   else if(now-s.calm>8){s.scheduleAheadSec=Math.max(AHEAD_MIN,s.scheduleAheadSec*.85);s.calm=now;}
-  return now<(s.warmUntil||0)?Math.max(s.scheduleAheadSec,.12):s.scheduleAheadSec;}
+  const a=now<(s.warmUntil||0)?Math.max(s.scheduleAheadSec,.12):s.scheduleAheadSec,sh=APP.state.params.engine.shift,early=sh?-Math.min(0,...Object.values(sh))/1000:0;
+  return early?Math.max(a,early+.03):a;}   // TRACE GROOVE-TRACK-01: a track shifted early is scheduled that much further ahead, so its hits are never late
 /* TRACE LATENCY-06: before the page does heavy work (re-drawing the grid or the pattern bank, switching views, opening a dock
  * sheet or the note editor), the next 180 ms of notes are scheduled first, so a slow redraw can never make a note late.
  * Knob moves and mutes never trigger this, so they still land within the short look-ahead. */
@@ -2505,7 +2506,7 @@ function updateContextPanel(){placeNoteEditor();
   if(!isAcidT(ed.track)){const v=Number.isFinite(s.l.vel)?s.l.vel:100;panel.append(mk('VEL '+v,()=>Editor.vel(),v<100));}
   panel.append(mk('LEN '+s.len,()=>{extendStep(s,s.len>=APP.state.patterns[APP.state.currentPattern].stepCount-ed.idx?1:s.len+1,ed.track,ed.idx);commit(false);updateGridUI();},s.len>1));
   panel.append(mk('REST',()=>Editor.rest()));const locked=APP.runtime.lockTarget&&APP.runtime.lockTarget.track===ed.track&&APP.runtime.lockTarget.idx===ed.idx;
-  panel.append(mk('LOCK CONTROLS',()=>{APP.runtime.lockTarget=locked?null:{...ed};updateContextPanel();highlightPLockedFaders();},!!locked));
+  panel.append(mk('LOCK CONTROLS',()=>{APP.runtime.lockTarget=locked?null:{...ed};updateContextPanel();highlightPLockedFaders();trkStripRefresh();},!!locked));
   if(Object.keys(s.l).length)panel.append(mk('CLEAR LOCKS',()=>Editor.clearLocks()));
   panel.append(mk('ERASE',()=>Editor.clear()));
   const label=textNode('label','OFFSET','small-note'),input=document.createElement('input');input.type='number';input.min=-50;input.max=50;input.step=1;input.value=s.offset;input.setAttribute('aria-label','Step micro timing milliseconds');input.addEventListener('change',()=>{s.offset=C.integer(Number(input.value),-50,50,0);commit(false);});label.append(input,textNode('span','ms'));panel.append(label);
@@ -2516,7 +2517,7 @@ function wireStepPointers(){const grid=$('seq-grid');
   grid.addEventListener('pointerdown',e=>{
     const b=e.target.closest('.step-btn');if(!b||b.disabled||e.button!==0)return;e.preventDefault();const track=b.dataset.track,idx=Number(b.dataset.idx),s=APP.state.patterns[APP.state.currentPattern][track][idx];selectStepForEdit(track,idx);
     if(e.shiftKey||APP.runtime.shift){APP.runtime.shift=false;$('shift-btn').classList.remove('active');return;}
-    APP.runtime.heldStep={track,idx,used:false};const mat=b.parentElement,rect=mat.getBoundingClientRect();stepDrag={track,idx,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,started:performance.now(),original:clone(s),lane:clone(APP.state.patterns[APP.state.currentPattern][track]),moved:false,rect,vert:false,paint:false};b.setPointerCapture(e.pointerId);highlightPLockedFaders();
+    APP.runtime.heldStep={track,idx,used:false};const mat=b.parentElement,rect=mat.getBoundingClientRect();stepDrag={track,idx,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,started:performance.now(),original:clone(s),lane:clone(APP.state.patterns[APP.state.currentPattern][track]),moved:false,rect,vert:false,paint:false};b.setPointerCapture(e.pointerId);highlightPLockedFaders();if(TRK.open===track)trkStripRefresh();
   });
   grid.addEventListener('pointermove',e=>{
     if(!stepDrag||stepDrag.pointerId!==e.pointerId)return;const d=stepDrag,s=APP.state.patterns[APP.state.currentPattern][d.track][d.idx],dx=e.clientX-d.startX;
@@ -2524,7 +2525,7 @@ function wireStepPointers(){const grid=$('seq-grid');
     if(!isAcidT(d.track)&&d.original.on&&Math.abs(dx)>7){const end=seqColAt(d.rect,e.clientX),ln=APP.state.patterns[APP.state.currentPattern][d.track];for(let i=d.idx+1;i<C.NS;i++)ln[i]=clone(d.lane[i]);extendStep(s,end-d.idx+1,d.track,d.idx);d.moved=true;updateGridUI();}
     else if(isAcidT(d.track)&&d.original.on&&performance.now()-d.started>280&&Math.abs(dx)>5){s.offset=clamp(d.original.offset+Math.round(dx*.8),-50,50);d.moved=true;updateGridUI();}
   });
-  const finish=(e,cancel)=>{if(!stepDrag||stepDrag.pointerId!==e.pointerId)return;const d=stepDrag,s=APP.state.patterns[APP.state.currentPattern][d.track][d.idx];if(!cancel&&!d.moved&&!APP.runtime.heldStep?.used){if(performance.now()-d.started<280){s.on=!s.on;s.rest=false;}else{NED.lastTrack=d.track;nedShow();}}APP.runtime.heldStep=null;stepDrag=null;gestTip(null);commit(false);updateGridUI();highlightPLockedFaders();syncFadersFromState();};
+  const finish=(e,cancel)=>{if(!stepDrag||stepDrag.pointerId!==e.pointerId)return;const d=stepDrag,s=APP.state.patterns[APP.state.currentPattern][d.track][d.idx];if(!cancel&&!d.moved&&!APP.runtime.heldStep?.used){if(performance.now()-d.started<280){s.on=!s.on;s.rest=false;}else{NED.lastTrack=d.track;nedShow();}}APP.runtime.heldStep=null;stepDrag=null;gestTip(null);commit(false);updateGridUI();highlightPLockedFaders();syncFadersFromState();if(TRK.open)trkStripRefresh();};
   grid.addEventListener('pointerup',e=>finish(e,false));grid.addEventListener('pointercancel',e=>finish(e,true));
   grid.addEventListener('contextmenu',e=>{const b=e.target.closest('.step-btn');if(!b)return;e.preventDefault();selectStepForEdit(b.dataset.track,Number(b.dataset.idx));Editor.clear();});
 }
@@ -2854,15 +2855,17 @@ function wireBeatGrid(){
 
 function renderKickBanks(){
   let active=APP.state.kickBank.active;if(APP.runtime.isPlaying&&APP.runtime.mode==='song'&&APP.state.kickBank.followSong&&APP.runtime.song.position)active=APP.runtime.song.position.section.kickId;
-  for(const role of ['build','drop']){const el=$(role+'-kicks');el.replaceChildren();for(const k of APP.state.kickBank.patches.filter(k=>k.role===role)){
-    const b=document.createElement('button');b.className='kick-pad'+(active===k.id?' active':'')+(APP.runtime.pendingKick===k.id?' queued':'');b.dataset.role=role;b.dataset.kickId=k.id;b.setAttribute('aria-label',role+' kick '+k.letter+' '+k.name);b.title=k.desc+(k.sampleId?' Uploaded sample assigned.':' Synthesized patch.');b.append(textNode('b',k.letter),textNode('small',k.name+(k.sampleId?' *':'')));b.addEventListener('click',()=>{APP.runtime.bankAuditionId=k.id;if(APP.runtime.isPlaying){APP.runtime.pendingKick=k.id;if(APP.runtime.mode==='song')APP.state.kickBank.followSong=false;toast(k.id.toUpperCase()+' QUEUED FOR NEXT BEAT');}else {APP.state.kickBank.active=k.id;run(auditionKick)();}commit(false);renderKickBanks();});el.append(b);
-  }}
-  const k=APP.state.kickBank.patches.find(k=>k.id===(APP.runtime.bankAuditionId||active));$('kick-description').textContent=k?k.id.toUpperCase()+' / '+k.desc:'ORIGINAL KIT';$('btn-kick-follow').classList.toggle('active',APP.state.kickBank.followSong);$('btn-kick-original').classList.toggle('active',active==='original');const sample=k?.sampleId?engine.assets.get(k.sampleId):null;$('kick-sample-status').textContent=sample?'Selected pad sample: '+sample.name:'Eight independent sounds. Manual selection queues to the next beat.';
+  document.querySelectorAll('[data-kbid]').forEach(b=>{b.classList.toggle('active',b.dataset.kbid===active);b.classList.toggle('queued',APP.runtime.pendingKick===b.dataset.kbid);});
   if(typeof syncFadersFromState==='function')syncFadersFromState();
 }
+function kickBankTap(id){const kb=APP.state.kickBank,k=kb.patches.find(x=>x.id===id);APP.runtime.bankAuditionId=id;
+  if(APP.runtime.isPlaying){APP.runtime.pendingKick=id;if(APP.runtime.mode==='song')kb.followSong=false;toast(id.toUpperCase()+' QUEUED FOR NEXT BEAT');}
+  else{kb.active=id;run(auditionKick)();toast(k?id.toUpperCase()+' · '+k.desc:'ORIGINAL · THE KICK PICKED ABOVE',2400);}commit(false);renderKickBanks();}
+function kickBankReset(){const id=APP.runtime.bankAuditionId||APP.state.kickBank.active;if(id==='original'){APP.state.sampleRefs.kick=null;APP.state.samplesMeta.kick=null;commit();return;}
+  const i=APP.state.kickBank.patches.findIndex(k=>k.id===id);if(i<0)return;APP.state.kickBank.patches[i]={...KICK_PRESETS[i],sampleId:null};commit(false);renderKickBanks();toast('SYNTH PATCH RESTORED');}
 async function auditionKick(){await ensureAudio();const id=APP.runtime.bankAuditionId||APP.state.kickBank.active;engine.triggerDrum('kick',{...createEmptyStep(),on:true},engine.ctx.currentTime+.01,APP.state.params.drm,secondsPer16th(),id);}
-function wireKickBanks(){renderKickBanks();$('btn-kick-preview').onclick=run(auditionKick);$('btn-kick-original').onclick=()=>{if(APP.runtime.isPlaying)APP.runtime.pendingKick='original';else APP.state.kickBank.active='original';if(APP.runtime.mode==='song'&&APP.runtime.isPlaying)APP.state.kickBank.followSong=false;APP.runtime.bankAuditionId='original';commit(false);renderKickBanks();};$('btn-kick-follow').onclick=()=>{APP.state.kickBank.followSong=!APP.state.kickBank.followSong;commit(false);renderKickBanks();};$('btn-kick-sample').onclick=()=>{if(APP.runtime.bankAuditionId==='original')return $('load-kick').click();$('file-kick-bank').click();};$('btn-kick-reset').onclick=()=>{const id=APP.runtime.bankAuditionId;if(id==='original'){APP.state.sampleRefs.kick=null;APP.state.samplesMeta.kick=null;commit();return;}const i=APP.state.kickBank.patches.findIndex(k=>k.id===id);if(i<0)return;APP.state.kickBank.patches[i]={...KICK_PRESETS[i],sampleId:null};commit(false);renderKickBanks();toast('SYNTH PATCH RESTORED');};
-  $('file-kick-bank').addEventListener('change',run(async e=>{const f=e.target.files[0];if(!f)return;const id=APP.runtime.bankAuditionId;const a=await addAudioFile(f);const k=APP.state.kickBank.patches.find(k=>k.id===id);if(k)k.sampleId=a.id;e.target.value='';commit(false);renderKickBanks();toast('SAMPLE ASSIGNED TO '+id.toUpperCase());}));}
+function wireKickBanks(){renderKickBanks();
+  $('file-kick-bank')?.addEventListener('change',run(async e=>{const f=e.target.files[0];if(!f)return;const id=APP.runtime.bankAuditionId;const a=await addAudioFile(f);const k=APP.state.kickBank.patches.find(k=>k.id===id);if(k)k.sampleId=a.id;e.target.value='';commit(false);renderKickBanks();toast('SAMPLE ASSIGNED TO '+id.toUpperCase());}));}
 /* TRACE MOVES-01: phrase moves. Each pad is a move that knows where the phrase is and plays itself a different way
  * every time (a version is picked at random, never the same one twice running):
  *  BUILD   rises from the next bar to the next 4-bar line, then lands a DROP there.
@@ -3158,10 +3161,10 @@ function buildEngineUI(){
   setOptions($('cond-type'),[['always','Always'],['every2','Every 2nd bar'],['every3','Every 3rd bar'],['every4','Every 4th bar'],['first','First bar only'],['not1st','Not first bar'],['rand25','25% chance'],['rand50','50% chance'],['rand75','75% chance']]);
   const ec=$('euclid-controls'),pc=$('poly-controls');ec.replaceChildren();pc.replaceChildren();
   for(const t of TRACK_CONFIG){const row=document.createElement('div');row.className='engine-row';row.append(textNode('span',t.label,'small-note'));const p=document.createElement('input'),s=document.createElement('input');for(const input of [p,s]){input.type='number';input.min=0;input.max=C.NS;}p.id='euclid-p-'+t.id;s.id='euclid-s-'+t.id;s.min=1;p.setAttribute('aria-label',t.label+' Euclidean pulses');s.setAttribute('aria-label',t.label+' Euclidean steps');const pl=textNode('label','PULSES'),sl=textNode('label','STEPS');pl.append(p);sl.append(s);const apply=button('SET',()=>{const pulses=C.integer(Number(p.value),0,C.NS,0),steps=C.integer(Number(s.value),1,C.NS,16),sequence=C.euclidean(pulses,steps),pat=APP.state.patterns[APP.state.currentPattern];APP.state.params.engine.euclid[t.id]={p:pulses,s:steps};for(let i=0;i<C.NS;i++){pat[t.id][i].on=i<steps&&sequence[i]===1;pat[t.id][i].rest=false;}pat.stepCount=steps;commit();toast('EUCLID '+t.label+' E('+pulses+','+steps+')');},'mini');row.append(pl,sl,apply);ec.append(row);
-    const pr=document.createElement('div');pr.className='engine-row';const len=document.createElement('input');len.type='number';len.min=2;len.max=32;len.id='poly-len-'+t.id;len.setAttribute('aria-label',t.label+' independent cycle steps');const on=button('OFF',()=>{const eng=APP.state.params.engine;eng.poly[t.id]=eng.poly[t.id]?null:C.integer(Number(len.value),2,32,16);commit(false);syncEngineUI();},'mini');on.id='poly-toggle-'+t.id;pr.append(textNode('span',t.label,'small-note'),len,textNode('span','steps','small-note'),on);len.addEventListener('change',()=>{if(APP.state.params.engine.poly[t.id]){APP.state.params.engine.poly[t.id]=C.integer(Number(len.value),2,32,16);commit(false);}});pc.append(pr);
+    const pr=document.createElement('div');pr.className='engine-row';const len=document.createElement('input');len.type='number';len.min=1;len.max=32;len.id='poly-len-'+t.id;len.setAttribute('aria-label',t.label+' independent cycle steps');const on=button('OFF',()=>{const eng=APP.state.params.engine;eng.poly[t.id]=eng.poly[t.id]?null:C.integer(Number(len.value),2,32,16);commit(false);syncEngineUI();},'mini');on.id='poly-toggle-'+t.id;pr.append(textNode('span',t.label,'small-note'),len,textNode('span','steps','small-note'),on);len.addEventListener('change',()=>{if(APP.state.params.engine.poly[t.id]){APP.state.params.engine.poly[t.id]=C.integer(Number(len.value),2,32,16);commit(false);}});pc.append(pr);
   }
   $('btn-cond-apply').onclick=()=>{currentStep().cond=$('cond-type').value;commit(false);updateGridUI();};$('btn-arp-toggle').onclick=()=>{APP.state.params.engine.arp.active=!APP.state.params.engine.arp.active;APP.runtime.arp.notes=[];commit(false);syncEngineUI();};
-  $('btn-poly-toggle').onclick=()=>{const poly=APP.state.params.engine.poly,has=Object.values(poly).some(Boolean);for(const t of TRACKS)poly[t]=has?null:C.integer(Number($('poly-len-'+t).value),2,32,16);commit(false);syncEngineUI();};
+  $('btn-poly-toggle').onclick=()=>{const poly=APP.state.params.engine.poly,has=Object.values(poly).some(Boolean);for(const t of TRACKS)poly[t]=has?null:C.integer(Number($('poly-len-'+t).value),1,32,16);commit(false);syncEngineUI();};
   for(const param of ['mode','rate','octs','gate'])$('arp-'+param).addEventListener('change',()=>{APP.state.params.engine.arp[param]=param==='mode'?$('arp-'+param).value:Number($('arp-'+param).value);APP.runtime.arp.notes=[];commit(false);});
   setOptions($('scale-root'),['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].map((n,i)=>[i,n]));setOptions($('scale-mode'),Object.keys(C.SCALE_INTERVALS));
   $('btn-scale-lock').onclick=()=>{APP.state.params.scale.lock=!APP.state.params.scale.lock;if(APP.state.params.scale.lock)snapPatternToScale();commit(false);syncEngineUI();updateGridUI();};for(const key of ['root','mode'])$('scale-'+key).addEventListener('change',()=>{APP.state.params.scale[key]=key==='root'?Number($('scale-'+key).value):$('scale-'+key).value;if(APP.state.params.scale.lock)snapPatternToScale();commit(false);updateGridUI();});syncEngineUI();
@@ -3188,7 +3191,35 @@ function wireMIDI(){APP.state.midiMap??=midiDefaults();renderMIDIMapRows();$('bt
 'use strict';
 const COMPOSER={active:false,bar:0,section:0,arcBars:0,phase:'intro',genre:'acid',log:[]};
 const PHASE_MOVES={intro:[['thin_out',8],['low_filter',6],['sparse_bass',5],['mute_drums',3],['hold',4]],build:[['open_filter',7],['add_step',8],['raise_res',5],['accent_push',4],['add_hat',5],['hold',2]],groove:[['mutate_light',6],['vary_accent',5],['slide_push',4],['swap_phrase',4],['hold',5],['add_step',3]],rise:[['open_filter',6],['raise_res',7],['add_step',5],['accent_push',6],['tension_up',5],['raise_drive',4]],peak:[['full_open',6],['squelch_hit',5],['mutate_hard',4],['accent_push',5],['raise_drive',4],['hold',3]],break:[['strip_down',9],['silence_drums',6],['low_filter',5],['mute_bass',3],['hold',4]],drop:[['full_open',7],['mutate_hard',6],['accent_push',5],['unmute_all',8],['raise_drive',4],['hold',2]],outro:[['close_filter',7],['thin_out',6],['lower_drive',4],['hold',5]]};
-function currentMutateType(){return $('mutate-genre').value||APP.state.lastPresetType||'techno';}
+/* TRACE SCALE-DICE-01 (build 30): the key + dice pill (replaces SWING in the jam bar; top right of the JAM grid on the phone).
+ * The key part opens the root / mode picker. The dice changes about 15-25 % of the TB line's sounding notes, slides and
+ * accents, every new note in key (the picked key; with no key, the notes the line already uses). Holding the dice rolls a
+ * whole fresh line in key and keeps the sound. Both go through UNDO. */
+const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],MODE_SHORT={minor:'MIN',major:'MAJ',phrygian:'PHRYG',dorian:'DOR',pentatonic:'PENT',blues:'BLUES',whole:'WHOLE'};
+function scaleLabel(){const sc=APP.state.params.scale;return sc.lock&&sc.mode!=='chromatic'?NOTE_NAMES[sc.root]+' '+(MODE_SHORT[sc.mode]||sc.mode.toUpperCase()):'KEY OFF';}
+function diceLane(){const t=APP.runtime.editStep?.track;return t==='acid2'?'acid2':'bass';}
+function riffPitchSet(lane){const sc=APP.state.params.scale,pc=n=>((n%12)+12)%12;
+  if(sc.lock&&sc.mode!=='chromatic')return C.SCALE_INTERVALS[sc.mode].map(i=>(i+sc.root)%12);
+  const used=[...new Set(lane.filter(s=>s.on&&!s.rest).map(s=>pc(s.n)))];return used.length>=3?used:C.SCALE_INTERVALS.minor.map(i=>(i+sc.root)%12);}
+function nearestIn(n,set){const pc=x=>((x%12)+12)%12;for(let d=0;d<12;d++)for(const c of [n-d,n+d])if(set.includes(pc(c)))return c;return n;}
+function stepInSet(n,dir,set,k){const pc=x=>((x%12)+12)%12;let x=n;for(let i=0;i<k;i++){x+=dir;let g=0;while(!set.includes(pc(x))&&g++<12)x+=dir;}return x;}
+function setScale(root,mode){const sc=APP.state.params.scale;if(root!=null)sc.root=clamp(root,0,11);if(mode)sc.mode=mode;sc.lock=sc.mode!=='chromatic';
+  if(sc.lock){const p=APP.state.patterns[APP.state.currentPattern];for(const t of ['bass','acid2'])for(const st of p[t]||[])if(st.on)st.n=C.snapToScale(st.n,sc);delete p.tbSig;delete p.tbSig2;}commit(false);}
+function scaleOff(){APP.state.params.scale.lock=false;commit(false);}
+function mutateRiff(){
+  const t=diceLane(),p=APP.state.patterns[APP.state.currentPattern],lane=p[t],len=Math.min(C.NS,APP.state.params.engine.poly[t]||patStepCount(p)),act=[];
+  for(let i=0;i<len;i++)if(lane[i].on&&!lane[i].rest)act.push(i);
+  if(!act.length)return newRiff();
+  const set=riffPitchSet(lane),k=Math.max(1,Math.round(act.length*(.15+Math.random()*.1))),pick=act.slice().sort(()=>Math.random()-.5).slice(0,k);
+  for(const i of pick){const st=lane[i],r=Math.random();
+    if(r<.55){const dir=Math.random()<.5?-1:1;let n=Math.random()<.18?st.n+dir*12:stepInSet(nearestIn(st.n,set),dir,set,Math.random()<.7?1:2);if(n>24||n<-24)n-=dir*12;st.n=nearestIn(clamp(n,-24,24),set);}
+    else if(r<.8)st.s=!st.s;else st.a=!st.a;}
+  if(t==='bass')delete p.tbSig;else delete p.tbSig2;commit(false);if(typeof updateGridUI==='function')updateGridUI();
+  toast('DICE · '+k+' OF '+act.length+' '+(t==='acid2'?'TB 2':'303')+' NOTES CHANGED · '+scaleLabel());}
+function newRiff(){const t=diceLane(),keep=clone(APP.state.params.syn),keep2=clone(APP.state.params.syn2),lp=APP.state.lastPresetType;
+  applyMutate(currentMutateType(),{bassOnly:true,track:t});Object.assign(APP.state.params.syn,keep);Object.assign(APP.state.params.syn2,keep2);APP.state.lastPresetType=lp;engine.updateParams?.();commit(false);
+  toast('NEW '+(t==='acid2'?'TB 2':'303')+' LINE · '+scaleLabel()+' · UNDO BRINGS THE OLD ONE BACK');}
+function currentMutateType(){return $('mutate-genre')?.value||APP.state.lastPresetType||'techno';}
 function randPick(a){return a[Math.floor(Math.random()*a.length)];}
 function countOns(track){return track.reduce((n,s)=>n+(s.on?1:0),0);}
 function clearTrack(track){for(let i=0;i<C.NS;i++)track[i]=createEmptyStep();}
@@ -3468,7 +3499,6 @@ const PARAM_LABELS = {
     sub:'Sub oscillator', chorus:'Chorus', crush:'Bitcrush' },
   fx: { delay:'Delay send', verb:'Reverb send', vol:'Master volume' },
   deck: { vol:'Deck volume', speed:'Playback speed', lo:'Low cut', hi:'High cut' },
-  clock: { swing:'Swing' },
   drm: { tune:'Kick pitch', decay:'Kick decay', punch:'Kick punch', trans:'Kick attack', tone:'Kick tone', snap:'Snare snap' }
 };
 let soundPart = 'bass';
@@ -3597,7 +3627,7 @@ function setupFaders() {
     }
     if (more) parent.after(more);
   }
-  const swing = makeParameterControl('clock', 'swing', null, 'fader-swing'); $('fx-faders').append(swing);
+
   syncFadersFromState();
 }
 function updateFaderVisual(input) {
@@ -4615,7 +4645,7 @@ function wireSimple(){
   const b=button('PRO',()=>{SIMPLE.on=!SIMPLE.on;try{localStorage.setItem('acidx.simple',SIMPLE.on?'1':'0');}catch{}applySimple();toast(SIMPLE.on?'SIMPLE MODE':'PRO MODE: EVERY CONTROL SHOWN');},'');b.id='btn-simple';
   const song=$('btn-song-view');if(song&&song.parentElement)song.after(b);else document.querySelector('header')?.append(b);
   // TRACE LATENCY-03: the AUDIO FAST/STABLE button is gone: audio always takes the fast path and the scheduler adapts by itself.
-  const help=$('help-modal').querySelector('.modal-box');help.insertBefore(textNode('p','Simple mode (default) shows the loops, the jam bar (undo, redo, loop length, swing, key), the step grid, six sound knobs (303 or TB 2, whichever line you selected), the kick bank and the dock at the bottom: LOOPS, MIX (the channel console: level, filter, decay, pitch, drive, echo, space, pan for every instrument + master), PADS (PLAY pads and VOICE), TWEAK and FX. PRO (under ⋮) adds Enhance, the per-track mix cards (MIX next to the grid), the stab/vocal page panel, Beat Grid on the page and the sound drawer button. Nothing you need to make or perform a track is PRO-only.'),$('help-keys'));
+  const help=$('help-modal').querySelector('.modal-box');help.insertBefore(textNode('p','Simple mode (default) shows the loops, the jam bar (undo, redo, loop length, key + dice), the step grid, six sound knobs (303 or TB 2, whichever line you selected) and the dock at the bottom: LOOPS, MIX (the channel console: level, filter, decay, pitch, drive, echo, space, pan for every instrument + master), PADS (PLAY pads and VOICE), TWEAK and FX. PRO (under ⋮) adds Enhance, the per-track mix cards (MIX next to the grid), the stab/vocal page panel, Beat Grid on the page and the sound drawer button. Nothing you need to make or perform a track is PRO-only.'),$('help-keys'));
   applySimple();
 }
 
@@ -4678,14 +4708,14 @@ function tbClear(){
   hap(14);const now=performance.now();if(now-TB.clearArm>2200){TB.clearArm=now;toast(TB.mode==='pitch'?'TAP CLEAR AGAIN TO CLEAR ALL NOTES':'TAP CLEAR AGAIN TO SET ALL STEPS TO REST');return;}
   TB.clearArm=0;const p=tbEnsure();if(TB.mode==='pitch'){p[tbK()].pitch=[];TB.pcur=0;}else{p[tbK()].time=Array(C.NS).fill('rest');TB.tcur=0;}tbCommit();
 }
-function tbKnob(label,get,set,{min=0,max=100,def,fmt=v=>String(Math.round(v)),done}={}){
+function tbKnob(label,get,set,{min=0,max=100,def,fmt=v=>String(Math.round(v)),done,reset}={}){
   const w=document.createElement('div');w.className='tb-knob';const dial=document.createElement('div');dial.className='tb-dial';dial.tabIndex=0;dial.setAttribute('role','slider');dial.setAttribute('aria-label',label);dial.setAttribute('aria-valuemin',min);dial.setAttribute('aria-valuemax',max);
   const lab=textNode('span',label,'tb-klabel'),val=textNode('span','','tb-kval');w.append(dial,lab,val);
   const draw=()=>{const v=get(),f=(v-min)/(max-min);dial.style.setProperty('--f',String(f));val.textContent=fmt(v);dial.setAttribute('aria-valuenow',String(Math.round(v)));};
   const put=v=>{set(clamp(v,min,max));draw();};
   let y0=0,v0=0,id=null,lastTap=0;
   dial.addEventListener('pointerdown',e=>{e.preventDefault();id=e.pointerId;try{dial.setPointerCapture(id);}catch{}y0=e.clientY;v0=get();dial.classList.add('turning');hap(6);
-    const now=performance.now();if(now-lastTap<320&&def!==undefined){put(def);done&&done();lastTap=0;}else lastTap=now;});
+    const now=performance.now();if(now-lastTap<320&&(reset||def!==undefined)){if(reset){reset();w.draw?.();}else put(def);done&&done();lastTap=0;}else lastTap=now;});
   dial.addEventListener('pointermove',e=>{if(e.pointerId!==id)return;put(v0+(y0-e.clientY)*(max-min)/170);});
   const end=e=>{if(e.pointerId!==id)return;id=null;dial.classList.remove('turning');done&&done();};
   for(const ev of ['pointerup','pointercancel','lostpointercapture'])dial.addEventListener(ev,end);
@@ -4707,8 +4737,8 @@ function buildTB(){
   const knobs=document.createElement('div');knobs.className='tb-knobs';
   for(const [k,label,def] of [['cutoff','CUTOFF',35],['res','RESO',82],['env','ENV MOD',64],['decay','DECAY',44],['accent','ACCENT',72],['drive','DRIVE',28]])knobs.append(tbKnob(label,()=>S()[k],v=>{S()[k]=v;live();},{def,done:save}));
   knobs.append(tbKnob('ECHO',()=>activeMix()[tbL()].echo||0,v=>{activeMix()[tbL()].echo=Math.round(v);engine.applyMixer?.();},{def:0,done:save}));
-  knobs.append(tbKnob('SHUFFLE',()=>APP.state.params.clock.swing||0,v=>{APP.state.params.clock.swing=Math.round(v);},{def:0,done:save}));
-  knobs.append(tbKnob('LAST STEP',()=>APP.state.params.engine.poly[tbL()]||C.NS,v=>{const n=Math.round(v);APP.state.params.engine.poly[tbL()]=n>=C.NS?null:n;tbSync();},{min:2,max:C.NS,def:C.NS,fmt:v=>Math.round(v)>=C.NS?String(C.NS):String(Math.round(v)),done:save}));
+  knobs.append(tbKnob('SHIFT',()=>APP.state.params.engine.shift[tbL()]||0,v=>{APP.state.params.engine.shift[tbL()]=Math.round(v);},{min:-50,max:50,def:0,fmt:v=>shiftFmt(v),done:save}));
+  knobs.append(tbKnob('LAST STEP',()=>APP.state.params.engine.poly[tbL()]||C.NS,v=>{const n=Math.round(v);APP.state.params.engine.poly[tbL()]=n>=C.NS?null:n;tbSync();},{min:1,max:C.NS,def:C.NS,fmt:v=>Math.round(v)>=C.NS?String(C.NS):String(Math.round(v)),done:save}));
   const wave=button('',()=>{hap();S().wave=S().wave==='square'?'sawtooth':'square';live();save();tbSync();},'tb-wave');wave.id='tb-wave';
   const wl=document.createElement('div');wl.className='tb-knob tb-wavebox';wl.append(wave,textNode('span','WAVE','tb-klabel'));knobs.append(wl);
   // mode row + run
@@ -4749,7 +4779,7 @@ function buildTB(){
   const sim=$('btn-simple');if(sim)sim.after(open);else $('btn-song-view')?.after(open);
   document.addEventListener('keydown',e=>{if(TB.open&&e.key==='Escape'){e.preventDefault();tbClose();}});
   const help=$('help-modal').querySelector('.modal-box');
-  help.insertBefore(textNode('p','TB extras: DICE RHYTHM re-rolls the steps and keeps your notes; DICE ACC/SLIDE re-rolls accents and slides; UNDO brings the last one back. TRANS turns the keyboard into a transpose for the whole line (switches on the next bar while running). SHUFFLE adds swing. LAST STEP shortens the 303 line (for example 13) so it drifts against the 16-step drums.'),$('help-keys'));
+  help.insertBefore(textNode('p','TB extras: DICE RHYTHM re-rolls the steps and keeps your notes; DICE ACC/SLIDE re-rolls accents and slides; UNDO brings the last one back. TRANS turns the keyboard into a transpose for the whole line (switches on the next bar while running). SHIFT pushes the line early or late (up to 50 ms). LAST STEP shortens the 303 line (for example 13) so it drifts against the 16-step drums.'),$('help-keys'));
   help.insertBefore(textNode('p','TB mode (TB in the header): programs the 303 the way the TB-03 does. PITCH: play the notes in order on the keyboard; ACCENT, SLIDE, UP and DOWN change the note you just entered. TIME: tap NOTE, TIE or REST for steps 1 to 32. NOTE takes the next note, TIE holds the previous one, REST is silent; with fewer notes than NOTE steps, the notes repeat. Big knobs: drag up or down, double-tap to reset. RUN starts and stops. Phones that support it give a short vibration on each press.'),$('help-keys'));
 }
 function syncWorkspaceNav(){
@@ -5230,7 +5260,7 @@ function vskin(input,o={}){
 }
 
 const VF_SHORT={'Resonance':'Reso','Envelope':'Env','Accent':'Accent','LFO speed':'LFO spd','LFO depth':'LFO amt','Glide time':'Glide','Unison level':'Unison','Unison detune':'Detune','Sub oscillator':'Sub','Bitcrush':'Crush','Kick pitch':'Pitch','Kick decay':'Decay','Kick punch':'Punch','Kick attack':'Attack','Kick tone':'Tone','Snare snap':'Snap','Hat decay':'Decay','Clap decay':'Decay','Delay send':'Delay','Reverb send':'Reverb','Master volume':'Master','Deck volume':'Volume','Playback speed':'Speed'};
-const PARAM_DEFAULTS={syn:{cutoff:35,res:82,env:64,decay:44,accent:72,drive:28},clock:{swing:0}};
+const PARAM_DEFAULTS={syn:{cutoff:35,res:82,env:64,decay:44,accent:72,drive:28}};
 
 function MIX_DEFAULT(track,k){return k==='level'?80:k==='pan'?(track==='hat'?20:track==='clap'?-15:0):0;}
 
@@ -5416,7 +5446,7 @@ function wireSynTarget(){
 }
 
 /* TRACE JAM-BAR-01: the controls that were buried under ⋮: UNDO / REDO, SWING and KEY sit right above the grid. */
-function swingPct(v){return Math.round(50+v*.0033*50);}
+function shiftFmt(v){v=Math.round(v);return v?(v>0?'+':'')+v+' MS':'0';}
 function jamPop(anchor,build){
   document.querySelectorAll('.jam-pop').forEach(x=>x.remove());
   const pop=document.createElement('div');pop.className='jam-pop';pop.setAttribute('role','dialog');build(pop);document.body.append(pop);
@@ -5424,20 +5454,12 @@ function jamPop(anchor,build){
   const close=e=>{if(e&&(pop.contains(e.target)||anchor.contains(e.target)))return;pop.remove();document.removeEventListener('pointerdown',close,true);jamBarSync();};
   setTimeout(()=>document.addEventListener('pointerdown',close,true),0);return pop;
 }
-function setSwing(v){const inp=$('fader-swing');APP.state.params.clock.swing=clamp(Math.round(v),0,100);if(inp){inp.value=String(APP.state.params.clock.swing);inp.dispatchEvent(new Event('input',{bubbles:true}));}else{engine.updateParams?.();saveStateDebounced();}jamBarSync();}
 function wireJamBar(){
   const sm=$('sequencer-matrix'),grid=$('seq-grid');if(!sm||!grid||$('jam-bar'))return;
   const bar=document.createElement('div');bar.id='jam-bar';bar.className='jam-bar';
   const u=button('↶',()=>undo(),'mini');u.id='jb-undo';u.title='Undo (Ctrl/Cmd+Z)';u.setAttribute('aria-label','Undo');
   const r=button('↷',()=>redo(),'mini');r.id='jb-redo';r.title='Redo (Ctrl/Cmd+Shift+Z)';r.setAttribute('aria-label','Redo');
-  const sw=button('SWING',()=>jamPop(sw,pop=>{
-    pop.append(textNode('div','SWING','jam-pop-title'));
-    const row=document.createElement('div');row.className='jam-pop-row';
-    for(const v of [0,25,50,75,100]){const b=button(swingPct(v)+'%',()=>{setSwing(v);pop.querySelectorAll('.jp-sw').forEach(x=>x.classList.toggle('active',Number(x.dataset.v)===APP.state.params.clock.swing));},'mini jp-sw');b.dataset.v=v;b.classList.toggle('active',APP.state.params.clock.swing===v);row.append(b);}
-    const inp=document.createElement('input');Object.assign(inp,{type:'range',min:'0',max:'100',step:'1'});inp.value=String(APP.state.params.clock.swing);
-    const sk=vskin(inp,{label:'Swing',fmt:v=>swingPct(v)+'%',def:0});inp.addEventListener('input',()=>setSwing(Number(inp.value)));inp.addEventListener('change',()=>commit(false));
-    const wrap=document.createElement('div');wrap.className='jam-pop-fader';wrap.append(sk);
-    pop.append(row,wrap,textNode('p','50% = straight. Every second 16th is pushed later; 67% is full triplet shuffle.','jam-pop-note'));}),'mini');sw.id='jb-swing';
+
   const key=button('KEY',()=>jamPop(key,pop=>{
     const sc=APP.state.params.scale;pop.append(textNode('div','KEY','jam-pop-title'));
     const roots=document.createElement('div');roots.className='jam-pop-roots';
@@ -5458,13 +5480,15 @@ function wireJamBar(){
       button('LANE HEIGHT',()=>{SPACE.size={s:'m',m:'l',l:'s'}[SPACE.size]||'m';try{localStorage.setItem('acidx.laneSize',SPACE.size);}catch{}$('seq-grid').dataset.size=SPACE.size;toast({s:'COMPACT LANES',m:'NORMAL LANES',l:'TALL LANES'}[SPACE.size]);},'mini'));
     pop.append(ex);}),'mini');len.id='jb-len';
   const mb=button('MIDI',()=>midiOpen(),'mini midi-btn');mb.id='jb-midi';mb.title='Plug in a MIDI controller: knobs, faders, pads, keys';
-  bar.append(u,r,len,sw,key,mb);sm.insertBefore(bar,grid);jamBarSync();
+  const dice=button('🎲',null,'mini jb-dice');dice.id='jb-dice';dice.title='Tap: change 15-25 % of the line in key · hold: a fresh line';let dT=0,dLong=false;
+  dice.addEventListener('pointerdown',()=>{dLong=false;clearTimeout(dT);dT=setTimeout(()=>{dLong=true;newRiff();},450);});dice.addEventListener('pointerup',()=>{clearTimeout(dT);if(!dLong)mutateRiff();});dice.addEventListener('pointerleave',()=>clearTimeout(dT));
+  const pill=document.createElement('span');pill.className='jb-pill';pill.append(key,dice);
+  bar.append(u,r,len,pill,mb);sm.insertBefore(bar,grid);jamBarSync();
 }
 function jamBarSync(){
   const mb=$('jb-midi');if(mb){const on=!!MX.names?.length;mb.classList.toggle('on',on);mb.textContent=on?'MIDI ●':'MIDI';}
   const ln=$('jb-len');if(ln){const p=APP.state.patterns[APP.state.currentPattern];ln.textContent='LEN '+p.stepCount+((p.reso||1)>1?' ×'+p.reso:'');ln.classList.toggle('on',p.stepCount!==C.NS||(p.reso||1)>1);}
-  const sw=$('jb-swing');if(sw){const v=APP.state.params.clock.swing||0;sw.textContent='SWING '+swingPct(v)+'%';sw.classList.toggle('on',v>0);}
-  const k=$('jb-key');if(k){const sc=APP.state.params.scale;k.textContent=sc.lock&&sc.mode!=='chromatic'?'KEY '+['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][sc.root]+' '+sc.mode.slice(0,3).toUpperCase():'KEY OFF';k.title=sc.lock?'Key: '+['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][sc.root]+' '+sc.mode:'Scale lock off';k.classList.toggle('on',!!sc.lock);}
+  const k=$('jb-key');if(k){const sc=APP.state.params.scale;k.textContent=scaleLabel();k.title=sc.lock?'Key: '+['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'][sc.root]+' '+sc.mode:'Scale lock off';k.classList.toggle('on',!!sc.lock);}
 }
 
 /* TRACE PERFORM-01: one fixed screen for playing. Turn the phone sideways (or tap PERF) and everything a live set
@@ -5638,12 +5662,41 @@ function trkTap(t,idx){
     const r=APP.runtime,pend=r.isPlaying&&MOM.sync;toast((DOCK_NAMES[t]||t).toUpperCase()+(pend?' MUTE ON THE NEXT BAR':APP.state.mutes[t]?' MUTED':' UNMUTED'));renderSequencerGrid();return;}
   TRK.last={t,at:now,prev:TRK.open};TRK.open=TRK.open===t?null:t;trkSave();selectStepForEdit(t,idx);renderSequencerGrid();
 }
+/* TRACE GROOVE-TRACK-01: every lane's own groove, in its knobs: SHIFT pushes the lane early (-) or late (+) up to 50 ms; LENGTH
+ * is how many steps the lane loops over (1-32; shorter than the pattern = a polymeter against the others). The global swing is gone. */
+function grooveSpecs(t){const E=()=>APP.state.params.engine,pl=()=>patStepCount(APP.state.patterns[APP.state.currentPattern]);
+  return [{label:'SHIFT',groove:'shift',min:-50,max:50,def:0,get:()=>E().shift[t]||0,set:v=>{E().shift[t]=Math.round(v);saveStateDebounced();},fmt:v=>shiftFmt(v)},
+    {label:'LENGTH',groove:'len',min:1,max:32,def:16,get:()=>E().poly[t]||pl(),set:v=>{const n=Math.round(v);E().poly[t]=n===pl()?null:n;saveStateDebounced();},fmt:v=>String(Math.round(v))+(E().poly[t]?'':' ·')}];}
+/* TRACE PLOCK-02 (build 30): a held (or latched) step turns a lane's knobs into that step's knobs, tinted amber: PROB (0-100 %)
+ * and RATCHET (1-4 hits) first, then every knob that can be locked to the step. Turning one writes it into the step's locks
+ * (step.l) and switches the step on; a double-tap clears that lock. The lane's own value shows until a lock is set. */
+const LOCK_AMBER='#ffb347';
+function laneLockTarget(t){const h=APP.runtime.heldStep||APP.runtime.lockTarget;return h&&h.track===t?h:null;}
+function lockKeyFor(t,sp){const id={to:v=>v,from:v=>v};
+  if(isAcidT(t)){const k={CUTOFF:'cutoff',DECAY:'decay',RESO:'res','ENV MOD':'env',ACCENT:'accent',DRIVE:'drive'}[sp.label];return k&&sp.min===0&&sp.max===100?{key:k,...id}:null;}
+  if(sp.label==='TONE')return {key:'tone',...id};if(sp.label==='PUNCH')return {key:'punch',...id};if(sp.label==='SNAP')return {key:'snap',...id};
+  if(sp.label==='LEVEL')return {key:'vel',...id,spec:{label:'VELOCITY',min:0,max:100,def:100,fmt:v=>Math.round(v)+'%'},base:()=>100};   // a step's level is its velocity
+  if(sp.label==='PITCH'){const lp=()=>activeMix()[t].pitch||0;return {key:'pt',to:v=>v-lp(),from:v=>v+lp()};}
+  if(sp.label==='DECAY'){const base=()=>drumControlParams(t).decay??50,ch=()=>activeMix()[t].decay||0;return {key:'decay',to:v=>clamp(base()+(v-ch())*.5,0,100),from:v=>(v-base())*2+ch()};}
+  return null;}
+function trkSpecsLive(t){
+  const h=laneLockTarget(t);if(!h)return trkSpecs(t);
+  const S=trkSpecs(t),st=()=>APP.state.patterns[APP.state.currentPattern][t][h.idx],save=()=>{saveStateDebounced();if(typeof updateGridUI==='function')updateGridUI();};
+  const arm=()=>{const s=st();if(!s.on||s.rest){s.on=true;s.rest=false;}if(APP.runtime.heldStep)APP.runtime.heldStep.used=true;};
+  const step=[{label:'PROB',min:0,max:100,def:100,get:()=>Math.round((st().p??1)*100),set:v=>{arm();st().p=clamp(Math.round(v),0,100)/100;save();},fmt:v=>Math.round(v)+'%',locked:()=>(st().p??1)<1,clear:()=>{st().p=1;save();}},
+    {label:'RATCHET',min:1,max:4,def:1,get:()=>st().r||1,set:v=>{arm();st().r=clamp(Math.round(v),1,4);save();},fmt:v=>Math.round(v)+'×',locked:()=>(st().r||1)>1,clear:()=>{st().r=1;save();}}];
+  const locks=[...S.main,...S.extra].map(sp=>{const L=lockKeyFor(t,sp);if(!L)return null;
+    return {...sp,...(L.spec||{}),lock:L.key,get:()=>{const v=st().l?.[L.key];return Number.isFinite(v)?L.from(v):L.base?L.base():sp.get();},set:v=>{arm();(st().l??={})[L.key]=Math.round(L.to(v));save();},
+      locked:()=>Number.isFinite(st().l?.[L.key]),clear:()=>{if(st().l)delete st().l[L.key];save();}};}).filter(Boolean);
+  return {main:step,extra:locks,held:h};
+}
+function trkStripRefresh(){const el=document.querySelector('.trk-strip');if(el&&TRK.open)el.replaceWith(buildTrkStrip(TRK.open));}
 function trkSpecs(t){
   const mix=k=>({label:{decay:'DECAY',pitch:'PITCH',drive:'DRIVE',filter:'FILTER',level:'LEVEL',pan:'PAN'}[k],min:{pitch:-12,filter:-100,decay:-100,pan:-100}[k]??0,max:{pitch:12}[k]??100,def:MIX_DEFAULT(t,k),get:()=>activeMix()[t][k]??MIX_DEFAULT(t,k),set:v=>{activeMix()[t][k]=v;engine.applyMixer?.();},fmt:mixFmt(k)});
   if(isAcidT(t)){const cat=t==='acid2'?'syn2':'syn',D=t==='acid2'?TB2_DEFAULT:AcidVoice.CLASSIC,syn=(k,label)=>({label,min:0,max:100,def:D[k],get:()=>APP.state.params[cat][k],set:v=>{APP.state.params[cat][k]=v;engine.updateParams?.();conFaderSync();},fmt:v=>String(Math.round(v))});
-    return {main:[syn('cutoff','CUTOFF'),syn('decay','DECAY'),mix('pitch'),mix('filter'),mix('level')],extra:[syn('res','RESO'),syn('env','ENV MOD'),syn('accent','ACCENT'),syn('drive','DRIVE'),mix('pan')]};}
+    return {main:[syn('cutoff','CUTOFF'),syn('decay','DECAY'),mix('pitch'),mix('filter'),mix('level')],extra:[syn('res','RESO'),syn('env','ENV MOD'),syn('accent','ACCENT'),syn('drive','DRIVE'),mix('pan'),...grooveSpecs(t)]};}
   const dp=()=>drumControlParams(t),drm=(k,label,def)=>({label,min:0,max:100,def,get:()=>dp()[k]??def,set:v=>{dp()[k]=v;saveStateDebounced();conFaderSync();},fmt:v=>String(Math.round(v))});
-  const ex=[];if(t==='kick')ex.push(drm('punch','PUNCH',60));if(t==='snare')ex.push(drm('snap','SNAP',70));ex.push(mix('drive'),mix('pan'));
+  const ex=[];if(t==='kick')ex.push(drm('punch','PUNCH',60));if(t==='snare')ex.push(drm('snap','SNAP',70));ex.push(mix('drive'),mix('pan'),...grooveSpecs(t));
   return {main:[drm('tone','TONE',70),mix('decay'),{...mix('pitch'),dpitch:true,get:()=>dmoShown(t)??(activeMix()[t].pitch??0)},mix('filter'),mix('level')],extra:ex};
 }
 function buildTrkStrip(t){
@@ -5655,11 +5708,11 @@ function buildTrkStrip(t){
   const clr=button('CLEAR ROW',()=>{const p=APP.state.patterns[APP.state.currentPattern];for(let i=0;i<C.NS;i++)p[t][i]=C.createEmptyStep();if(t==='bass')delete p.tbSig;if(t==='acid2')delete p.tbSig2;if(p.enh?.[t]){delete p.enh[t];if(!Object.keys(p.enh).length)delete p.enh;}commit();toast((DOCK_NAMES[t]||t).toUpperCase()+' CLEARED · UNDO BRINGS IT BACK');},'mini warn');
   const x=button('✕',()=>{TRK.open=null;trkSave();renderSequencerGrid();},'mini trk-x');x.setAttribute('aria-label','Close the knobs');
   head.append(textNode('span',(DOCK_NAMES[t]||t).toUpperCase(),'trk-name'),m,s,keys,clr,x);/* TRACE THROW-01: hold THROW and this TB line goes into the echo and the reverb; let go and the tail rings out. */if(isAcidT(t)){const th=button('THROW',null,'mini trk-throw');th.title='Hold: send this line into the echo and the reverb';const on=v=>{if(!engine.ctx)return;engine.throwSend(t,'echo',v);engine.throwSend(t,'space',v);th.classList.toggle('active',v);};th.addEventListener('pointerdown',e=>{e.preventDefault();th.setPointerCapture?.(e.pointerId);on(true);});for(const ev of ['pointerup','pointercancel','lostpointercapture'])th.addEventListener(ev,()=>on(false));x.before(th);}
-  const row=document.createElement('div');row.className='trk-knobs';TRK.knobs=[];const SP=trkSpecs(t),specs=SP.main;row.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';
+  const row=document.createElement('div');row.className='trk-knobs';TRK.knobs=[];const SP=trkSpecsLive(t),specs=SP.main;row.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';if(SP.held){box.classList.add('plock');box.style.setProperty('--trk',LOCK_AMBER);head.append(textNode('span','STEP '+(SP.held.idx+1)+' LOCKS · double-tap a knob to clear it','trk-lockhint'));}
   const row2=document.createElement('div');row2.className='trk-knobs trk-extra';row2.style.gridTemplateColumns='repeat(7,minmax(0,1fr))';
-  for(const sp of SP.extra){const k=tbKnob(sp.label,sp.get,v=>sp.set(Math.round(v)),{min:sp.min,max:sp.max,def:sp.def,fmt:sp.fmt,done:()=>commit(false)});row2.append(k);TRK.knobs.push(k);}
-  for(const sp of specs){const k=tbKnob(sp.label,sp.get,v=>sp.set(Math.round(v)),{min:sp.min,max:sp.max,def:sp.def,fmt:sp.fmt,done:()=>commit(false)});if(sp.dpitch)k.dataset.dpitch=t;row.append(k);TRK.knobs.push(k);}
-  for(const k of [...sendKnobs(t,'trk-sends').children]){row.append(k);TRK.knobs.push(k);}
+  for(const sp of SP.extra){const k=tbKnob(sp.label,sp.get,v=>sp.set(Math.round(v)),{min:sp.min,max:sp.max,def:sp.def,fmt:sp.fmt,done:()=>commit(false),reset:sp.clear});if(sp.locked?.())k.classList.add('locked');row2.append(k);TRK.knobs.push(k);}
+  for(const sp of specs){const k=tbKnob(sp.label,sp.get,v=>sp.set(Math.round(v)),{min:sp.min,max:sp.max,def:sp.def,fmt:sp.fmt,done:()=>commit(false),reset:sp.clear});if(sp.dpitch)k.dataset.dpitch=t;if(sp.locked?.())k.classList.add('locked');row.append(k);TRK.knobs.push(k);}
+  if(!SP.held)for(const k of [...sendKnobs(t,'trk-sends').children]){row.append(k);TRK.knobs.push(k);}
   const mrow=ACID_DRUM_MODELS[t]&&!APP.state.sampleRefs[t]?drumModelRow(t):null;
   if(mrow)box.append(head,mrow,row,row2);else box.append(head,row,row2);setTimeout(()=>{syncMuteButtons();},0);return box;
 }
@@ -5678,6 +5731,11 @@ function drumModelStep(t,dir){const L=ACID_DRUM_MODELS[t],i=L.findIndex(m=>m.id=
 function drumModelRow(t){const row=document.createElement('div');row.className='trk-models';row.dataset.dmrow=t;row.setAttribute('role','group');row.setAttribute('aria-label',(DOCK_NAMES[t]||t)+' sound');
   const cur=acidDrumModel(t,APP.state.params.drm);
   let grp=null;for(const m of ACID_DRUM_MODELS[t]){if(m.grp&&m.grp!==grp){grp=m.grp;row.append(textNode('span',grp,'trk-grp'));}const b=button(m.name,()=>drumModelSet(t,m.id),'mini'+(m.id===cur?' active':''));b.dataset.mid=m.id;b.title=m.desc;row.append(b);}
+  /* TRACE KICK-FORGE-UNIFY-01: the BUILD / DROP kicks (the kick bank) are a group in the kick selector, with their pad samples; the separate bank panel is gone. */
+  if(t==='kick'){row.append(textNode('span','BUILD · DROP','trk-grp'));const pads=[['original','ORIGINAL',null],...APP.state.kickBank.patches.map(k=>[k.id,k.role.toUpperCase()+' '+k.letter,k])];
+    for(const [id,label,k] of pads){const b=button(label+(k&&k.sampleId?' *':''),()=>kickBankTap(id),'mini kbank');b.dataset.kbid=id;b.title=k?k.name+' · '+k.desc:'The kick picked above, as you set it';row.append(b);}
+    row.append(button('PAD SAMPLE',()=>{const id=APP.runtime.bankAuditionId||APP.state.kickBank.active;if(id==='original')return $('load-kick').click();$('file-kick-bank').click();},'mini'),button('RESET PAD',kickBankReset,'mini warn'));
+    setTimeout(renderKickBanks,0);}
   return row;}
 function trkSync(){if(!TRK.open)return;for(const k of TRK.knobs)if(!k.querySelector('.turning'))k.draw?.();}
 
@@ -5727,7 +5785,6 @@ const MIDI_TARGETS=[
   {id:'mfilter',label:'MASTER FILTER',group:'Performance',apply:v=>{const f=Math.round((v-.5)*200);engine.perfFilter?.(Math.abs(f)<8?0:f);}},
   {id:'fx.delay',label:'303 ECHO',group:'Performance',apply:v=>{activeMix().bass.echo=Math.round(v*100);engine.applyMixer?.();midiUiSync();}},
   {id:'fx.verb',label:'303 SPACE',group:'Performance',apply:v=>{activeMix().bass.space=Math.round(v*100);engine.applyMixer?.();midiUiSync();}},
-  {id:'swing',label:'SWING',group:'Performance',apply:v=>setSwing(v*100)},
   {id:'fx.vol',label:'MASTER',group:'Performance',apply:v=>{APP.state.params.fx.vol=Math.round(v*100);engine.updateParams?.();midiUiSync();}},
   {id:'joy.up',label:'JOYSTICK UP → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.up=v;joyXY();}},
   {id:'joy.down',label:'JOYSTICK DOWN → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.down=v;joyXY();}},

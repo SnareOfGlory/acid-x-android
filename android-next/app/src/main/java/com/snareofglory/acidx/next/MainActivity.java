@@ -169,6 +169,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String done() { return "NATIVE.knobDone()"; }
         @Override public String throwJs(boolean on) { return Ui.isDrum(lane) ? null : "NATIVE.throwT(" + Core.s(lane) + "," + on + ")"; }
         @Override public String grab(int i, boolean on) { return "NATIVE.knobGrab(" + Core.s(lane) + "," + i + "," + on + ")"; }
+        @Override public String reset(int i) { return "NATIVE.resetKnob(" + Core.s(lane) + "," + i + ")"; }
     };
     private final KnobsView.Binding fxBinding = new KnobsView.Binding() {
         @Override public String title() { return "SOUND  ·  303 + TB 2 EFFECTS, MIX GLUE, MASTER"; }

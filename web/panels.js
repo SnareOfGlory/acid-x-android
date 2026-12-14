@@ -331,16 +331,8 @@
     dirRow(items, 3, 0, 15, dn, false);
     items.push(T([0, 4, 15, 1], DIR.mode === 'off' ? 'HINT flashes the moment to go to next. AUTO moves through your moments on the phrase lines and drops fills. BARS sets how long INTRO and DROP last.' : dn.txt,
       { size: DIR.mode === 'off' ? 9 : 12, hue: DIR.mode === 'off' ? DIM : ACID, wrap: true }));
-    const kb = S.kickBank, act = kb.active, pk = r.pendingKick;
-    // KICK-BANK-02: what the bank is, on the screen: ORIGINAL is the kick from the KICK screen; BUILD / DROP are that kick
-    // played lighter / heavier (a moment you make picks BUILD A, or DROP A for the DROP; SAVE SOUND keeps the one you choose)
-    const kmName = (ACID_DRUM_MODELS.kick.find(m => m.id === acidDrumModel('kick', S.params.drm)) || { name: 'KICK' }).name;
-    items.push(T([0, 5, 11, 1], 'KICK · ORIGINAL = ' + kmName + ' as on the KICK screen · BUILD = it lighter · DROP = it heavier', { size: 9 }));
-    items.push(B([11, 5, 4, 1], 'PREVIEW', 'NATIVE.kickPreview()', { style: 'chip' }));
-    items.push(B([0, 6, 3, 2], 'ORIGINAL', 'NATIVE.kickTap("original")', { sub: kmName, on: act === 'original', blink: pk === 'original', hue: '#ff7a45' }));
-    ['build', 'drop'].forEach((role, ri) => kb.patches.filter(k => k.role === role).forEach((k, i) =>
-      items.push(B([3 + i * 3, 6 + ri, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name, on: act === k.id, blink: pk === k.id, hue: '#ff7a45' }))));
-    return { cols: 15, rows: [22, 60, 34, 38, 30, 24, 46, 46], items, live: DIR.mode !== 'off' && r.isPlaying };
+    // TRACE KICK-FORGE-UNIFY-01: the kick bank (ORIGINAL / BUILD A-D / DROP A-D) moved into the KICK sheet (KICK lane name), with the kick types.
+    return { cols: 15, rows: [22, 60, 34, 38, 30], items, live: DIR.mode !== 'off' && r.isPlaying };
   }
 
   // ---------------- TB STEP mode (TRACE TB-STEP-01): one step at a time, like a drum machine or the MPC ----------------
@@ -528,10 +520,10 @@
     items.push(B([14.4, 0, 1.6, 1], syn.wave === 'square' ? 'SQR' : 'SAW', 'NATIVE.tbWave()', { style: 'chip' }));
     const h = hue(L), K = [['cutoff', 'CUTOFF', 35], ['res', 'RESO', 82], ['env', 'ENV MOD', 64], ['decay', 'DECAY', 44], ['accent', 'ACCENT', 72], ['drive', 'DRIVE', 28]];
     K.forEach(([k, l, d], i) => items.push({ t: 'knob', r: [i * 16 / 6, 1, 16 / 6, 1], id: 'tb.' + L + '.' + k, label: l, hue: h, min: 0, max: 100, def: d, value: syn[k], text: String(Math.round(syn[k])), set: 'NATIVE.tbKnob(' + q(k) + ',{v})', done: 'commit(false)' }));
-    const echo = activeMix()[L].echo || 0, sw = APP.state.params.clock.swing || 0, last = APP.state.params.engine.poly[L] || C.NS;
+    const echo = activeMix()[L].echo || 0, sh = APP.state.params.engine.shift[L] || 0, last = APP.state.params.engine.poly[L] || C.NS;
     items.push({ t: 'knob', r: [0, 2, 16 / 6, 1], id: 'tb.' + L + '.echo', label: 'ECHO', hue: h, min: 0, max: 100, def: 0, value: echo, text: echo ? String(Math.round(echo)) : 'OFF', set: 'NATIVE.tbKnob("echo",{v})', done: 'commit(false)' });
-    items.push({ t: 'knob', r: [16 / 6, 2, 16 / 6, 1], id: 'tb.swing', label: 'SHUFFLE', hue: h, min: 0, max: 100, def: 0, value: sw, text: String(Math.round(sw)), set: 'NATIVE.tbKnob("swing",{v})', done: 'commit(false)' });
-    items.push({ t: 'knob', r: [32 / 6, 2, 16 / 6, 1], id: 'tb.' + L + '.last', label: 'LAST STEP', hue: h, min: 2, max: C.NS, def: C.NS, value: last, text: String(Math.round(last)), set: 'NATIVE.tbKnob("last",{v})', done: 'commit(false)' });
+    items.push({ t: 'knob', r: [16 / 6, 2, 16 / 6, 1], id: 'tb.' + L + '.shift', label: 'SHIFT', hue: h, min: -50, max: 50, def: 0, value: sh, text: shiftFmt(sh), set: 'NATIVE.tbKnob("shift",{v})', done: 'commit(false)' });   // TRACE GROOVE-TRACK-01: the line early / late (the global SHUFFLE is gone)
+    items.push({ t: 'knob', r: [32 / 6, 2, 16 / 6, 1], id: 'tb.' + L + '.last', label: 'LAST STEP', hue: h, min: 1, max: C.NS, def: C.NS, value: last, text: String(Math.round(last)), set: 'NATIVE.tbKnob("last",{v})', done: 'commit(false)' });
     items.push(B([8.2, 2, 2.6, 1], 'DICE RHYTHM', 'tbDiceTime()', { style: 'chip', sub: 'keeps notes' }));
     items.push(B([10.8, 2, 2.6, 1], 'DICE ACC/SL', 'tbDiceMods()', { style: 'chip', sub: 'accents, slides' }));
     items.push(B([13.4, 2, 2.6, 1], 'UNDO', 'NATIVE.tbUndo()', { style: 'chip' }));
@@ -757,8 +749,8 @@
     tbKnob(k, v) {
       const L = tbL(), n = Math.round(v);
       if (k === 'echo') { activeMix()[L].echo = Math.max(0, Math.min(100, n)); engine.applyMixer && engine.applyMixer(); }
-      else if (k === 'swing') APP.state.params.clock.swing = Math.max(0, Math.min(100, n));
-      else if (k === 'last') { const x = Math.max(2, Math.min(C.NS, n)); APP.state.params.engine.poly[L] = x >= C.NS ? null : x; }
+      else if (k === 'shift') APP.state.params.engine.shift[L] = Math.max(-50, Math.min(50, n));
+      else if (k === 'last') { const x = Math.max(1, Math.min(C.NS, n)); APP.state.params.engine.poly[L] = x >= C.NS ? null : x; }
       else { tbSyn()[k] = Math.max(0, Math.min(100, n)); engine.updateParams && engine.updateParams(); }
     },
     tbTimeCur(i) { TB.tcur = i; TB.mode = 'time'; },

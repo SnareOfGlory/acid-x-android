@@ -23,6 +23,7 @@ final class KnobsView extends View {
         String done();
         String throwJs(boolean on);        // null: no THROW on this strip
         default String grab(int i, boolean on) { return null; }  // a finger is on knob i (motion recording)
+        default String reset(int i) { return null; }  // double-tap: clear (a step lock) instead of the default
     }
     interface Host { void action(String js); void knobsChanged(KnobsView v); }
 
@@ -30,6 +31,8 @@ final class KnobsView extends View {
     Binding binding;
     JSONArray knobs;
     int cols = 5;
+    // TRACE GROOVE-TRACK-01: the lane knobs grew SHIFT and LENGTH (11-12 knobs): six across keeps them on two rows
+    private int colsFor(int n) { return cols == 5 && n > 10 ? (n + 1) / 2 : cols; }
     boolean reactiveSurface;
     private final Paint ring = Ui.stroke(0xFF2C2C34, Ui.dp(4)), arc = Ui.stroke(Ui.ACID, Ui.dp(4)), cap = Ui.fill(0xFF1E1E24), ptr = Ui.stroke(0xFFEEEEEE, Ui.dp(2.4f));
     private final Paint label = Ui.text(Ui.TEXT2, 9.5f, true), value = Ui.text(Ui.ACID, 10.5f, true), title = Ui.text(Ui.TEXT, 11f, true);
@@ -51,7 +54,11 @@ final class KnobsView extends View {
         if (!reactiveSurface) c.drawColor(Ui.PANEL);
         int hue = binding.hue();
         arc.setColor(hue); value.setColor(hue); title.setColor(hue);
-        c.drawText(binding.title(), Ui.dp(12), Ui.dp(19), title);
+        // TRACE PLOCK-02: a held step's knobs carry their own title and hue (amber)
+        JSONObject k0 = knobs == null ? null : knobs.optJSONObject(0);
+        String tt = k0 != null && k0.has("panelTitle") ? k0.optString("panelTitle") : binding.title();
+        if (k0 != null && k0.has("panelTitle")) title.setColor(0xFFFFB347);
+        c.drawText(tt, Ui.dp(12), Ui.dp(19), title);
         if (hasThrow()) {
             float[] r = throwBox();
             pill.setColor(throwing ? hue : Ui.RAISE);
@@ -61,13 +68,16 @@ final class KnobsView extends View {
             Ui.center(c, "THROW", (r[0] + r[2]) / 2f, (r[1] + r[3]) / 2f, pillTxt);
         }
         if (knobs == null) return;
-        int n = knobs.length(), rows = (n + cols - 1) / cols;
-        float cw = getWidth() / (float) cols, rh = (getHeight() - top()) / Math.max(1, rows);
+        int n = knobs.length(), C = colsFor(n), rows = (n + C - 1) / C;
+        float cw = getWidth() / (float) C, rh = (getHeight() - top()) / Math.max(1, rows);
         for (int i = 0; i < n; i++) {
             JSONObject k = knobs.optJSONObject(i);
             if (k == null) continue;
-            float cx = (i % cols + .5f) * cw, cy = top() + (i / cols) * rh + rh * .40f, r = Math.min(cw, rh) * .27f;
+            float cx = (i % C + .5f) * cw, cy = top() + (i / C) * rh + rh * .40f, r = Math.min(cw, rh) * .27f;
             double min = k.optDouble("min", 0), max = k.optDouble("max", 100), v = k.optDouble("value", 0);
+            int kh = hue;
+            if (k.has("hue")) try { kh = android.graphics.Color.parseColor(k.optString("hue")); } catch (Exception ignored) {}
+            arc.setColor(kh); value.setColor(kh);
             float f = (float) ((v - min) / Math.max(1e-9, max - min));
             oval.set(cx - r, cy - r, cx + r, cy + r);
             c.drawArc(oval, 135, 270, false, ring);
@@ -85,9 +95,9 @@ final class KnobsView extends View {
 
     private int knobAt(float x, float y) {
         if (knobs == null || y < top()) return -1;
-        int n = knobs.length(), rows = (n + cols - 1) / cols;
-        float cw = getWidth() / (float) cols, rh = (getHeight() - top()) / Math.max(1, rows);
-        int i = (int) ((y - top()) / rh) * cols + (int) (x / cw);
+        int n = knobs.length(), C = colsFor(n), rows = (n + C - 1) / C;
+        float cw = getWidth() / (float) C, rh = (getHeight() - top()) / Math.max(1, rows);
+        int i = (int) ((y - top()) / rh) * C + (int) (x / cw);
         return i >= 0 && i < n ? i : -1;
     }
 
@@ -105,7 +115,8 @@ final class KnobsView extends View {
                 accum = 0;
                 if (drag >= 0 && drag == lastTapKnob && e.getEventTime() - lastTapAt < 300) {  // double-tap: back to default
                     JSONObject k = knobs.optJSONObject(drag);
-                    host.action(binding.set(k, drag, k.optDouble("def", 0)) + ";" + binding.done());
+                    String rs = binding.reset(drag);
+                    host.action(rs != null ? rs : binding.set(k, drag, k.optDouble("def", 0)) + ";" + binding.done());
                     host.knobsChanged(this);
                     drag = -1;
                 }

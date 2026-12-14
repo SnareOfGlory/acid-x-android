@@ -28,6 +28,8 @@ final class JamView extends View {
     private final Paint fill = Ui.fill(0), white = Ui.fill(0xFFEEEEEE), headSel = Ui.fill(0xFF1E2410);
     private final Paint name = Ui.text(Ui.TEXT, 12.5f, true), small = Ui.text(Ui.TEXT2, 8.5f, true), note = Ui.text(0xFF101010, 9f, true);
     private final Paint ms = Ui.text(Ui.TEXT2, 10f, true), pageTxt = Ui.text(Ui.TEXT2, 10f, true), msBox = Ui.stroke(Ui.LINE2, Ui.dp(1));
+    // TRACE PLOCK-02: the held step (amber frame) and what a step carries: locks (amber dot), probability (dimmer), ratchets (ticks)
+    private final Paint holdBox = Ui.stroke(0xFFFFB347, Ui.dp(2.2f)), amber = Ui.fill(0xFFFFB347), tick = Ui.fill(0xCCFFFFFF);
 
     // layout (px), computed in onSizeChanged
     private float headW, pageH, laneH, top, gap, stepW;
@@ -60,8 +62,17 @@ final class JamView extends View {
             pageTxt.setColor(p == pg ? Ui.ACID : Ui.TEXT2);
             Ui.center(c, "BAR " + (p + 1), (l + r) / 2f, pageH / 2f, pageTxt);
         }
+        // TRACE SCALE-DICE-01: the key + dice pill, top right
+        float[] kb = keyBox(), db = diceBox();
+        boolean keyOn = jam.optBoolean("keyOn");
+        fill.setColor(keyOn ? Ui.alpha(Ui.ACID, .18f) : Ui.RAISE);
+        Ui.round(c, kb[0], kb[1], db[2], kb[3], Ui.dp(7), fill);
+        c.drawLine(db[0], kb[1] + Ui.dp(5), db[0], kb[3] - Ui.dp(5), barLine);
+        pageTxt.setColor(keyOn ? Ui.ACID : Ui.TEXT2);
+        Ui.center(c, jam.optString("key", "KEY OFF"), (kb[0] + kb[2]) / 2f, (kb[1] + kb[3]) / 2f, pageTxt);
+        Ui.center(c, "\uD83C\uDFB2", (db[0] + db[2]) / 2f, (db[1] + db[3]) / 2f, pageTxt);
         JSONObject lanes = jam.optJSONObject("lanes"), mutes = jam.optJSONObject("mutes"), solos = jam.optJSONObject("solos");
-        JSONObject drm = jam.optJSONObject("drm"), models = jam.optJSONObject("models");
+        JSONObject drm = jam.optJSONObject("drm"), models = jam.optJSONObject("models"), hold = jam.optJSONObject("hold");
         for (int li = 0; li < 6; li++) {
             String t = Ui.TRACKS[li];
             float y0 = top + li * laneH, y1 = y0 + laneH - gap;
@@ -94,12 +105,20 @@ final class JamView extends View {
                 if (idx >= sc) { fill.setColor(0xFF0F0F12); Ui.round(c, x0, y0, x1, y1, Ui.dp(4), fill); continue; }
                 JSONObject s = lane == null ? null : lane.optJSONObject(idx);
                 boolean on = s != null && s.optBoolean("on") && !s.optBoolean("rest");
-                if (on) { fill.setColor(muted ? Ui.alpha(hue, .25f) : Ui.alpha(hue, Ui.isDrum(t) ? .42f : .55f)); Ui.round(c, x0, y0, x1, y1, Ui.dp(5), fill); }
+                double prob = s == null ? 1 : s.optDouble("p", 1);
+                if (on) { fill.setColor(muted ? Ui.alpha(hue, .25f) : Ui.alpha(hue, (Ui.isDrum(t) ? .42f : .55f) * (float) (.45 + .55 * Math.max(0, Math.min(1, prob))))); Ui.round(c, x0, y0, x1, y1, Ui.dp(5), fill); }
                 else Ui.round(c, x0, y0, x1, y1, Ui.dp(5), stepOff);
                 if (idx == ph) { fill.setColor(Ui.alpha(0xFFFFFFFF, on ? .55f : .16f)); Ui.round(c, x0, y0, x1, y1, Ui.dp(5), fill); }
                 if (on && s.optBoolean("a")) c.drawCircle(x1 - Ui.dp(6), y0 + Ui.dp(6), Ui.dp(2.6f), white);
                 if (on && s.optBoolean("s")) { fill.setColor(0xFFB98CFF); c.drawRect(x0 + Ui.dp(3), y1 - Ui.dp(4), x1 - Ui.dp(3), y1 - Ui.dp(1.5f), fill); }
                 if (on && lab != null) { String n = lab.optString(idx, ""); if (!n.isEmpty()) Ui.center(c, n, (x0 + x1) / 2f, (y0 + y1) / 2f, note); }
+                JSONObject lk = s == null ? null : s.optJSONObject("l");
+                boolean locked = false;
+                if (lk != null) for (java.util.Iterator<String> it = lk.keys(); it.hasNext(); ) { String key = it.next(); if (!key.equals("vel") || lk.optDouble(key, 100) != 100) { locked = true; break; } }
+                if (on && (locked || prob < 1)) c.drawCircle(x0 + Ui.dp(6), y0 + Ui.dp(6), Ui.dp(2.6f), amber);
+                int rat = s == null ? 1 : s.optInt("r", 1);
+                if (on && rat > 1) for (int k = 0; k < rat; k++) c.drawRect(x0 + Ui.dp(4) + k * Ui.dp(4), y1 - Ui.dp(8), x0 + Ui.dp(6) + k * Ui.dp(4), y1 - Ui.dp(5), tick);
+                if (hold != null && t.equals(hold.optString("t")) && idx == hold.optInt("idx", -1)) Ui.round(c, x0 + Ui.dp(1), y0 + Ui.dp(1), x1 - Ui.dp(1), y1 - Ui.dp(1), Ui.dp(5), holdBox);
                 if (i % 4 == 0 && i > 0) c.drawLine(x0 - gap / 2f, y0 + Ui.dp(6), x0 - gap / 2f, y1 - Ui.dp(6), barLine);
             }
         }
@@ -129,20 +148,58 @@ final class JamView extends View {
     // ---- touch: a tap is a press and release on the same target without moving far ----
     private float downX, downY;
     private long downAt;
+    // TRACE PLOCK-02: a long press (0.35 s) on a step holds it: the lane knobs become that step's knobs (PROB, RATCHET, locks)
+    private boolean longFired;
+    private final Runnable longPress = () -> {
+        int[] st = stepAt(downX, downY);
+        if (st == null) return;
+        longFired = true;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        String t = Ui.TRACKS[st[0]];
+        host.selectLane(t);
+        host.action("NATIVE.stepHold(" + Core.s(t) + "," + st[1] + ")");
+    };
+
+    private float[] keyBox() { float r = getWidth() - Ui.dp(46); return new float[]{r - Ui.dp(96), Ui.dp(2), r, pageH - Ui.dp(2)}; }
+    private float[] diceBox() { float r = getWidth() - Ui.dp(2); return new float[]{r - Ui.dp(44), Ui.dp(2), r, pageH - Ui.dp(2)}; }
+    private static boolean in(float[] b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] + Ui.dp(4); }
+    private final Runnable diceLong = () -> { longFired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); host.action("NATIVE.diceNew()"); };
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: downX = e.getX(); downY = e.getY(); downAt = e.getEventTime(); return true;
-            case MotionEvent.ACTION_UP:
-                if (Math.hypot(e.getX() - downX, e.getY() - downY) < Ui.dp(14)) tap(downX, downY);
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX(); downY = e.getY(); downAt = e.getEventTime(); longFired = false;
+                if (stepAt(downX, downY) != null) postDelayed(longPress, 350);
+                else if (in(diceBox(), downX, downY)) postDelayed(diceLong, 450);
                 return true;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(e.getX() - downX, e.getY() - downY) >= Ui.dp(14)) { removeCallbacks(longPress); removeCallbacks(diceLong); }
+                return true;
+            case MotionEvent.ACTION_UP:
+                removeCallbacks(longPress); removeCallbacks(diceLong);
+                if (!longFired && Math.hypot(e.getX() - downX, e.getY() - downY) < Ui.dp(14)) tap(downX, downY);
+                return true;
+            case MotionEvent.ACTION_CANCEL: removeCallbacks(longPress); removeCallbacks(diceLong); return true;
             default: return true;
         }
     }
 
+    /** {lane, step index} under x, y, or null */
+    private int[] stepAt(float x, float y) {
+        if (jam == null || y < pageH || x < headW) return null;
+        int li = (int) ((y - top) / laneH), i = (int) ((x - headW) / stepW);
+        if (li < 0 || li > 5 || i < 0 || i > 15) return null;
+        int idx = Math.min(page, pages() - 1) * 16 + i;
+        return idx < stepCount() ? new int[]{li, idx} : null;
+    }
+
     private void tap(float x, float y) {
         if (jam == null) return;
-        if (y < pageH) { int p = (int) (x / Ui.dp(70)); if (p < pages()) { page = p; invalidate(); } return; }
+        if (y < pageH) {
+            if (in(diceBox(), x, y)) { host.action("NATIVE.diceMutate()"); return; }
+            if (in(keyBox(), x, y)) { host.local("sheet:scale"); return; }
+            int p = (int) (x / Ui.dp(70)); if (p < pages()) { page = p; invalidate(); } return;
+        }
         int li = (int) ((y - top) / laneH);
         if (li < 0 || li > 5) return;
         String t = Ui.TRACKS[li];

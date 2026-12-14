@@ -29,10 +29,12 @@
       const mutes = (typeof computeEffectiveMutes === 'function') ? computeEffectiveMutes() : {};
       return {
         bpm: S.bpm, playing: !!r.isPlaying, pattern: S.currentPattern, names: S.patternNames, stepCount: p.stepCount, reso: p.reso || 1,
-        swing: S.params.clock.swing, tracks: T, lanes: Object.fromEntries(T.map(t => [t, p[t]])), mutes, solos: S.solos || {}, muteSet: S.mutes || {},
+        tracks: T, lanes: Object.fromEntries(T.map(t => [t, p[t]])), mutes, solos: S.solos || {}, muteSet: S.mutes || {},
         drm: S.params.drm, syn: S.params.syn, syn2: S.params.syn2, fx: S.params.fx, models: G.ACID_DRUM_MODELS, chain: S.chain,
         samples: Object.fromEntries(['kick', 'snare', 'hat', 'clap'].map(t => [t, S.sampleRefs && S.sampleRefs[t] ? String((S.samplesMeta && S.samplesMeta[t] && S.samplesMeta[t].name) || 'SAMPLE') : ''])),
-        canUndo: (r.history?.undo?.length || 0) > 1, canRedo: (r.history?.redo?.length || 0) > 0
+        canUndo: (r.history?.undo?.length || 0) > 1, canRedo: (r.history?.redo?.length || 0) > 0,
+        hold: r.lockTarget ? { t: r.lockTarget.track, idx: r.lockTarget.idx } : null,   // TRACE PLOCK-02: the step whose knobs are showing
+        key: scaleLabel(), keyOn: !!(S.params.scale.lock && S.params.scale.mode !== 'chromatic')   // TRACE SCALE-DICE-01: the key + dice pill
       };
     },
     /* the step that is sounding now (the page's own UI queue, consumed against the audio clock) */
@@ -60,6 +62,7 @@
     tap(track, idx) {
       const s = APP.state.patterns[APP.state.currentPattern][track]?.[idx];
       if (!s) return;
+      const h = APP.runtime.lockTarget; if (h && h.track === track && h.idx === idx) { APP.runtime.lockTarget = null; return; }   // TRACE PLOCK-02: tapping the held step finishes it
       selectStepForEdit(track, idx);
       s.on = !s.on; s.rest = false;
       commit(false);
@@ -75,8 +78,20 @@
     mute(t) { dockMS('mutes', t); },
     solo(t) { dockMS('solos', t); },
     /* the lane's knobs, as its knob strip shows them */
-    knobs(t) { const S = trkSpecs(t); return [...S.main, ...S.extra].map(k => { const v = k.get(); return { label: k.label, min: k.min, max: k.max, def: k.def, value: v, text: k.fmt ? k.fmt(v) : String(Math.round(v)) }; }); },
-    setKnob(t, i, v) { const S = trkSpecs(t), k = [...S.main, ...S.extra][i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
+    // TRACE PLOCK-02: while a step is held these are that step's knobs (PROB, RATCHET, then its locks), in amber
+    knobs(t) {
+      const S = trkSpecsLive(t), list = [...S.main, ...S.extra].map(k => { const v = k.get(), lk = S.held && k.locked && k.locked();
+        return Object.assign({ label: k.label, min: k.min, max: k.max, def: k.def, value: v, text: (lk ? '● ' : '') + (k.fmt ? k.fmt(v) : String(Math.round(v))) }, S.held ? { hue: lk ? LOCK_AMBER : '#b07a30' } : {}); });
+      if (S.held && list[0]) list[0].panelTitle = (DOCK_NAMES[t] || t).toUpperCase() + ' · STEP ' + (S.held.idx + 1) + ' · LOCKS  —  tap the step to finish';
+      return list;
+    },
+    setKnob(t, i, v) { const S = trkSpecsLive(t), k = [...S.main, ...S.extra][i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
+    resetKnob(t, i) { const S = trkSpecsLive(t), k = [...S.main, ...S.extra][i]; if (!k) return; if (S.held && k.clear) k.clear(); else k.set(k.def); commit(false); },
+    stepHold(t, idx) {   // a long press on a JAM step: its knobs take over the lane knobs until the step is tapped again
+      const r = APP.runtime, h = r.lockTarget;
+      r.lockTarget = h && h.track === t && h.idx === idx ? null : { track: t, idx };
+      if (r.lockTarget) { selectStepForEdit(t, idx); toast('STEP ' + (idx + 1) + ' · TURN A KNOB TO LOCK IT TO THIS STEP', 2400); }
+    },
     knobDone() { commit(false); },
     /* the menu's sound knobs (send FX + the rave chain + master) */
     fxKnobs() {
