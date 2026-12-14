@@ -674,7 +674,7 @@
     kickTap(id) {
       const r = APP.runtime, kb = APP.state.kickBank; r.bankAuditionId = id;
       const k = kb.patches.find(x => x.id === id), what = k ? id.toUpperCase().replace('-', ' ') + ' · ' + k.name + ': ' + k.desc : 'ORIGINAL: THE KICK FROM THE KICK SCREEN, AS YOU SET IT';
-      if (r.isPlaying) { r.pendingKick = id; if (r.mode === 'song') kb.followSong = false; toast(what + ' (NEXT BEAT)', 3200); }
+      if (r.isPlaying) { r.pendingKick = id; toast(what + ' (NEXT BEAT)', 3200); }
       else { kb.active = id; run(auditionKick)(); toast(what, 3200); }
       commit(false);
     },
@@ -766,7 +766,7 @@
   // a pad element for the app's pad code: hit height is the pad's own 0..1
   const PADEL = { getBoundingClientRect: () => ({ left: 0, top: 1, width: 100, height: 98, right: 100, bottom: 99 }) };
   // the page's drawing hooks the play screens would otherwise trigger: here they only say "redraw"
-  for (const n of ['syncDock', 'momentSync', 'renderStabStrip', 'playSync', 'playStrips', 'dirSync', 'gridLabelSync', 'syncSoundUps', 'conSync', 'dmoSync', 'conFaderSync', 'syncStabUI', 'tbTick'])
+  for (const n of ['syncDock', 'momentSync', 'playSync', 'playStrips', 'dirSync', 'gridLabelSync', 'syncSoundUps', 'conSync', 'dmoSync', 'conFaderSync', 'syncStabUI', 'tbTick'])
     if (typeof G[n] === 'function') G[n] = function () { NATIVE.__dirty && NATIVE.__dirty(n); };
   boot();
 })();

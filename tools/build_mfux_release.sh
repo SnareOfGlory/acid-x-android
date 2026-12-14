@@ -38,13 +38,15 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     corrupt = apk.testzip()
     if corrupt is not None:
         raise SystemExit(f'Corrupt APK entry: {corrupt}')
-    for name in ('AndroidManifest.xml', 'classes.dex', 'lib/arm64-v8a/libacidxn.so', 'lib/armeabi-v7a/libacidxn.so', 'assets/js/scripts.txt'):
+    for name in ('AndroidManifest.xml', 'classes.dex', 'lib/arm64-v8a/libacidxn.so', 'assets/js/scripts.txt'):
         if name not in apk.namelist() or not apk.getinfo(name).file_size:
             raise SystemExit(f'Missing/empty release APK entry: {name}')
+    if any(n.startswith('lib/armeabi-v7a/') for n in apk.namelist()):
+        raise SystemExit('32-bit armeabi-v7a library still packed')
     for script in apk.read('assets/js/scripts.txt').decode('utf-8').splitlines():
         if script and not apk.getinfo('assets/js/' + script).file_size:
             raise SystemExit(f'Empty script: {script}')
-print('PASS: APK integrity, both native architectures, and bundled scripts')
+print('PASS: APK integrity, arm64 library only, and bundled scripts')
 PY
 cp "$apk" "$stage/$name"
 {

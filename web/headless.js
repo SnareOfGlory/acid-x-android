@@ -7,7 +7,7 @@
   const EV = [];
   const emit = (type, data) => { EV.push(Object.assign({ type }, data || {})); if (EV.length > 300) EV.splice(0, EV.length - 300); };
   // The page's drawing code has nothing to draw on here: the screens redraw from state when told something changed.
-  for (const n of ['refreshUI', 'renderSequencerGrid', 'renderPatternBank', 'updateGridUI', 'renderKickBanks', 'renderChainReadout', 'renderSongTotals',
+  for (const n of ['refreshUI', 'renderSequencerGrid', 'renderPatternBank', 'updateGridUI', 'renderKickBanks', 'renderChainReadout',
     'renderMuteButtons', 'renderPianoRoll', 'renderPresetList', 'syncDirectControls', 'syncEngineUI', 'syncFadersFromState', 'syncMuteButtons',
     'midiUiSync', 'midiSheetSync', 'jamBarSync', 'pfSync', 'trkSync', 'conSync', 'tbSync', 'syncVocalUI', 'initTooltips', 'uiUpgrade', 'homeBoot'])
     if (typeof G[n] === 'function') G[n] = function () { emit('dirty', { what: n }); };

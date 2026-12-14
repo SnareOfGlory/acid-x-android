@@ -543,6 +543,13 @@ std::string Engine::handle(const char* json, size_t len, double nowSec) {
       } else if (op == "w") {
         k.op = SETCURVE; k.a = node(c[1]); if (!k.a) continue;
         if (c[2].t == Json::STR) k.curve = std::make_shared<std::vector<float>>(b64floats(c[2].s));
+        else if (c[2].isNum()) { auto it = curves.find((int)c[2].n); if (it != curves.end()) k.curve = it->second; }   // a curve sent once with "W"
+      } else if (op == "W") {   // TRACE BRIDGE-CURVES-01: define a shaper curve once; "w" then names it by number
+        curves[(int)c[1].num(-1)] = std::make_shared<std::vector<float>>(b64floats(c[2].s));
+        continue;
+      } else if (op == "WX") {
+        curves.clear();
+        continue;
       } else if (op == "B") {
         auto b = std::make_shared<Buffer>();
         b->ch = std::max(1, std::min(2, (int)c[2].num(1)));

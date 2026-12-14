@@ -784,9 +784,6 @@ std::string analyserData(Node* n, int kind) {
   return b64encode((const unsigned char*)v.data(), v.size() * 4);
 }
 
-// ----------------------------------------------------------------- ScriptProcessor (pass-through; worklets cover every use)
-struct ScriptNode : Node { ScriptNode() { kind = "script"; } };
-
 // ----------------------------------------------------------------- MediaStreamDestination: records while recording is on
 struct RecNode : Node {
   static constexpr int CH = 8192;
@@ -849,7 +846,6 @@ Node* makeNode(Engine& E, const std::string& type, const Json& opts) {
   else if (type == "delay") n = new DelayNode(E, opts.get("maxDelayTime").num(1));
   else if (type == "pan") n = new PanNode();
   else if (type == "analyser") n = new AnalyserNode();
-  else if (type == "script") n = new ScriptNode();
   else if (type == "msd") n = new RecNode();
   else if (type == "conv") n = makeConvolver(E, opts);
   else if (type == "comp") n = makeCompressor(E, opts);

@@ -253,8 +253,8 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
   recorded from the lane knob while playing).
 - KNOB-COALESCE-01: a knob drag sends at most one value per frame (touch delivers 120+ moves a second; each ran a full
   parameter update, ~0.16 ms on a desktop core); the last value always lands before done(). Live 303 changes were
-  already smoothed (setTarget ramps), so there was no zipper path; the "JSON bridge" in the change list does not exist
-  (knob values reach the engine as a short JS call).
+  already smoothed (setTarget ramps), so there was no zipper path. Correction (build 32): the JSON bridge does exist —
+  web/shim.js batches every Web Audio call once per JS task as `B.cmd(JSON.stringify(batch))`. See BRIDGE-CURVES-01.
 - Drum cache: drumKey() / drumLearn() were never called (not in any commit of this repo), so every hit is synthesized
   live and pitch motion cannot miss a cache. Left as live synthesis (resampling a cached hit would also shorten it);
   the dead code goes in the cleanup.
@@ -270,3 +270,25 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
 - **AUDIO-GUARD-01 · length caps.** Imports are checked before decoding: WAV and FLAC lengths exact, MP3 from the first frame's bitrate, anything else assumed at 96 kbps. Caps: drum and pad samples 30 s, vocals 3 min, deck tracks 12 min. `engine.addAsset` re-checks after decoding.
 - **MIC-TIDY-01 · mic takes.** Silence before the first 5 ms window above −45 dBFS is cut, keeping 10 ms of lead-in. The peak is normalized to −1 dBFS, with gain capped at +24 dB so a near-silent take is not blown up to noise.
 - **BT-LATENCY-01 · Bluetooth.** AudioRoute reports Bluetooth outputs. The app warns once (non-blocking), and the PADS SNAP chip blinks with "BLUETOOTH" until input quantize is on.
+
+## Build 32 — bridge and cleanup
+
+- **BRIDGE-CURVES-01.** Measured over 10 s of the default groove: 435 batches, 15,580 commands, 1.80 MB of JSON. 71% of
+  the bytes (1.28 MB) were WaveShaper curves, re-sent as base64 every time a voice made a shaper. A curve now crosses
+  once (`["W", id, base64]`) and is named by number (`["w", node, id]`); the table resets past 512. The traffic is now
+  0.52 MB per 10 s, and the rendered WAV is byte-identical. The native parse/apply cost was about 27 ms per 10 s
+  (≈0.3% of a core here) before and after, so a full binary protocol was not built: the measured cost does not
+  justify rewriting every command type.
+- **CLEANUP-32 · web page.** Removed the hidden modules and their code: SONG (builder, arrangement cards, loop library and the
+  unreachable song transport mode — `startTransport` and `setView` already forced JAM), SCENES, DIRECTOR (old meter
+  version; the DIRECTOR-03 strip the phone draws stays), AUTO-COMPOSER, the page REMIX DECK (the engine deck and the
+  phone's DECK screen stay), and the old stab shapes/pads/octave/record rows (PLAY replaced them). SIMPLE mode is retired:
+  the page always shows the full layout. 245 dead CSS selectors pruned (16.5 KB, `tools/css_prune.py`).
+  Saved projects still load: the state validator keeps reading `song`, `clips` and `scenes`.
+- **CSS folding.** `tools/css_merge.py` folds repeated rules for one selector into its last occurrence when no rule in
+  between touches the same property family, so the cascade cannot change. Only 6 such folds exist; the other TRACE
+  override blocks re-set properties that rules in between also set, so folding them would change what wins. Verified:
+  computed styles of every element identical before/after at 3 widths × 4 states (2,862–3,034 elements each).
+- **Build.** arm64-v8a only (armeabi-v7a dropped; 32-bit-only phones can no longer install). Native `ScriptNode` and the
+  shim's `createScriptProcessor` removed (the native engine always has worklets; the stub produced no sound).
+  Dead `drumKey`/`drumLearn` removed. Phone audio byte-identical before/after (default groove; dice + beat repeat).

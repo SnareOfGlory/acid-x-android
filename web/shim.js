@@ -49,6 +49,20 @@
     for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
     return btoa(s);
   }
+  /* TRACE BRIDGE-CURVES-01: each voice used to send its whole shaper curve as base64 text (about 70% of the bridge's bytes
+   * while playing). A curve now crosses once and is named by number after that; the table resets past 512 curves. */
+  const curveIds = new Map();
+  let nextCurve = 1;
+  function curveRef(f32) {
+    const key = b64(f32);
+    let id = curveIds.get(key);
+    if (id) return id;
+    if (curveIds.size >= 512) { curveIds.clear(); pending.push(['WX']); }
+    id = nextCurve++;
+    curveIds.set(key, id);
+    pending.push(['W', id, key]);
+    return id;
+  }
   function unb64(str, Type) {
     const bin = atob(str), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -178,7 +192,7 @@
   class NShaper extends NAudioNode {
     constructor(ctx) { super(ctx, 'shaper'); this._curve = null; this._os = 'none'; }
     get curve() { return this._curve; }
-    set curve(c) { if (c && c.length < 2) throw new DOMException('The curve length provided (' + c.length + ') is less than the minimum bound (2).', 'InvalidAccessError'); this._curve = c; send(['w', this._id, c ? b64(c instanceof Float32Array ? c : Float32Array.from(c)) : null]); }
+    set curve(c) { if (c && c.length < 2) throw new DOMException('The curve length provided (' + c.length + ') is less than the minimum bound (2).', 'InvalidAccessError'); this._curve = c; send(['w', this._id, c ? curveRef(c instanceof Float32Array ? c : Float32Array.from(c)) : null]); }
     get oversample() { return this._os; }
     set oversample(v) { if (!['none', '2x', '4x'].includes(v)) return; this._os = v; send(['s', this._id, 'oversample', v]); }
   }
@@ -214,7 +228,6 @@
     getByteFrequencyData(a) { this._get(2, a, Uint8Array); }
     getByteTimeDomainData(a) { this._get(3, a, Uint8Array); }
   }
-  class NScript extends NAudioNode { constructor(ctx, size) { super(ctx, 'script'); this.bufferSize = size || 1024; this.onaudioprocess = null; } }
   class NMSD extends NAudioNode {
     constructor(ctx) { super(ctx, 'msd', {}, 1, 0); let s = null; try { s = new MediaStream(); } catch {} this.stream = s; }
   }
@@ -305,7 +318,6 @@
     createDynamicsCompressor() { return new NComp(this); }
     createStereoPanner() { return new NPan(this); }
     createAnalyser() { return new NAnalyser(this); }
-    createScriptProcessor(size) { return new NScript(this, size); }
     createMediaStreamDestination() { return new NMSD(this); }
     createBuffer(ch, len, sr) { return new NBuffer(ch, len, sr); }
     createPeriodicWave() { return {}; }

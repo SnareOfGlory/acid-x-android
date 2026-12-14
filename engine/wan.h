@@ -129,6 +129,7 @@ struct Engine {
   Node* dest = nullptr;
   std::map<int, Node*> nodes;                       // owned by control side
   std::map<int, std::shared_ptr<Buffer>> buffers;   // control side
+  std::map<int, std::shared_ptr<std::vector<float>>> curves;   // control side: shaper curves sent once (TRACE BRIDGE-CURVES-01)
   std::vector<Node*> live;                          // audio side: every node in the graph
   std::vector<Node*> autoPull;
   // events back to JS (audio thread writes, control thread drains)
