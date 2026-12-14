@@ -3426,7 +3426,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       try{const oc=new OfflineAudioContext(1,Math.round(ctx.sampleRate*1.8),ctx.sampleRate),mg=oc.createGain();mg.gain.value=1/6;mg.connect(oc.destination);
         for(const f of [205.3,304.4,369.6,522.7,540,800]){const o=oc.createOscillator();o.type='square';o.frequency.value=f*1.135;o.connect(mg);o.start(0);}
         this.metalBuffer=await oc.startRendering();}catch(e){this.metalBuffer=null;}
-      n.masterGate.connect(n.grid);n.grid.connect(n.limiter);n.limiter.connect(n.safetyClip);n.safetyClip.connect(n.masterVolume);n.masterVolume.connect(n.analyser);n.analyser.connect(n.spectrum);n.spectrum.connect(ctx.destination);
+      n.qCrush=ctx.createWaveShaper();n.masterGate.connect(n.qCrush);n.qCrush.connect(n.grid);n.grid.connect(n.limiter);   /* TRACE QFX-PUNCH-01: CRUSH STUTTER's bit-crusher; no curve = a plain pass-through */n.limiter.connect(n.safetyClip);n.safetyClip.connect(n.masterVolume);n.masterVolume.connect(n.analyser);n.analyser.connect(n.spectrum);n.spectrum.connect(ctx.destination);
       for(const kind of ['Master','Bass','Drum','FxWet'])n['stem'+kind]=ctx.createMediaStreamDestination();
       n.masterVolume.connect(n.stemMaster);n.bassStrip.sum.connect(n.stemBass);n.strip2.sum.connect(n.stemBass);n.drumPad.connect(n.stemDrum);n.delayReturnHPF.connect(n.stemFxWet);n.reverb.connect(n.stemFxWet);
       this.updateParams();this.onStatus('Audio ready · '+this.backend);
@@ -3444,6 +3444,16 @@ class AcidCrusherProcessor extends AudioWorkletProcessor {
  process(ins,outs,params){const input=ins[0]||[],output=outs[0]||[],scale=Math.pow(2,params.bits[0]-1);for(let c=0;c<output.length;c++)for(let i=0;i<output[c].length;i++)output[c][i]=Math.round((input[c]?.[i]??input[0]?.[i]??0)*scale)/scale;return true;}
 }
 registerProcessor('acid-crusher-v3',AcidCrusherProcessor);
+class AcidMasterCrushProcessor extends AudioWorkletProcessor {
+ static get parameterDescriptors(){return [{name:'amount',defaultValue:0,minValue:0,maxValue:1,automationRate:'k-rate'}];}
+ constructor(){super();this.h=[0,0];this.c=0;}
+ process(ins,outs,P){const I=ins[0]||[],O=outs[0]||[],a=P.amount[0],n=O[0]?O[0].length:0;
+  if(a<=0.001){for(let ch=0;ch<O.length;ch++){const x=I[ch]||I[0];if(x)O[ch].set(x);else O[ch].fill(0);}return true;}
+  const q=Math.pow(2,15-a*11.5),step=1+Math.floor(a*a*7);let c=this.c;
+  for(let i=0;i<n;i++){if(c<=0){for(let ch=0;ch<O.length;ch++){const x=I[ch]||I[0];this.h[ch]=x?Math.round(x[i]*q)/q:0;}c=step;}c--;for(let ch=0;ch<O.length;ch++)O[ch][i]=this.h[ch]||0;}
+  this.c=c;return true;}
+}
+registerProcessor('acid-master-crush-v1',AcidMasterCrushProcessor);
 ${root.AcidVoice.LADDER_SOURCE}
 class AcidVocalLofiProcessor extends AudioWorkletProcessor {
  static get parameterDescriptors(){return [{name:'amount',defaultValue:0,minValue:0,maxValue:1,automationRate:'k-rate'}];}
@@ -3514,7 +3524,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
         n.grid=new AudioWorkletNode(ctx,'acid-grid-v3',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit'});
         n.grid.port.onmessage=e=>this.onGrid(e.data);
         n.grid.addEventListener('processorerror',()=>{this.onStatus('Beat Grid processor failed. Reload before performing.');});
-        n.crushNode=new AudioWorkletNode(ctx,'acid-crusher-v3',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});n.crushNode2=new AudioWorkletNode(ctx,'acid-crusher-v3',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});
+        n.crushNode=new AudioWorkletNode(ctx,'acid-crusher-v3',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});try{n.qCrushW=new AudioWorkletNode(ctx,'acid-master-crush-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});n.qCrushW.connect(n.grid);}catch{n.qCrushW=null;}n.crushNode2=new AudioWorkletNode(ctx,'acid-crusher-v3',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});
         this.gridCommand=c=>n.grid.port.postMessage(c);this.backend='AudioWorklet';
         try{const L=new AudioWorkletNode(ctx,'acid-vocal-lofi-v1',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1],channelCount:1,channelCountMode:'explicit'});n.vocalHP.disconnect(n.vocalLofi);n.vocalLofi.disconnect();n.vocalHP.connect(L);L.connect(n.vocalWet);n.vocalLofi=L;}catch(e){console.warn('Vocal lo-fi worklet unavailable',e);}
         try{for(const v of [...n.voicePool,...(n.voicePool2||[]),n.stabVoice])root.AcidVoice.attachLadder(v,ctx,true);this.ladder=true;}catch(e){this.ladder=false;console.warn('Ladder filter unavailable',e);}
@@ -3903,13 +3913,23 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       const any=sendD!==null||sendR!==null||fb!==null||dt!==null;this.fxHold('qfx',any?{sendD,sendR,fb,dt}:null,t);if(hpf!==null)ramp(n.masterHPF.frequency,t,hpf);
     }
     qfxStart(slot,type,div){this.qfxStop(slot);const fx={type,div,lfos:[]};this.qfxSlots.set(slot,fx);
+      // TRACE QFX-PUNCH-01: HP WASHOUT sweeps the whole mix up through a high-pass while every track is thrown into the reverb
+      // (and the echo); CRUSH STUTTER crushes the master to 5 bits and chops it at the pad's division. Both snap back on release.
+      if(type==='washout'){const t=this.ctx.currentTime;this.nodes.masterHPF.frequency.cancelScheduledValues(t);this.nodes.masterHPF.frequency.setTargetAtTime(1600,t,.55);fx.throws=[...TRACKS];for(const tr of fx.throws){this.throwSend(tr,'space',true);if(tr!=='kick')this.throwSend(tr,'echo',true);}}
+      if(type==='crush'){const n=this.nodes;
+        if(n.qCrushW){n.qCrushW.parameters.get('amount').setValueAtTime(.72,this.ctx.currentTime);n.masterGate.connect(n.qCrushW);n.qCrush.curve=new Float32Array([0,0]);fx.crushW=true;}   // the dry master muted, the crushed copy (bits + sample-and-hold) in its place
+        else{const c=new Float32Array(1025);for(let i=0;i<c.length;i++){const x=i/512-1;c[i]=Math.round(x*8)/8;}n.qCrush.curve=c;}
+        const osc=this.ctx.createOscillator(),g=this.ctx.createGain();osc.type='square';osc.frequency.value=this.getState().bpm/60*div/4;g.gain.value=.48;n.masterGate.gain.value=.52;osc.connect(g);g.connect(n.masterGate.gain);osc.start();fx.lfos.push({osc,g});}
       if(type==='phaser'){
         const ctx=this.ctx,osc=ctx.createOscillator(),g=ctx.createGain();osc.frequency.value=this.getState().bpm/60*(4/div);g.gain.value=400;osc.connect(g);g.connect(this.nodes.masterHPF.frequency);osc.start();fx.lfos.push({osc,g});ramp(this.nodes.masterHPF.frequency,ctx.currentTime,600);
       }
       if(type==='gate'){const osc=this.ctx.createOscillator(),g=this.ctx.createGain();osc.type='square';osc.frequency.value=this.getState().bpm/60*div/4;g.gain.value=.45;this.nodes.drumGate.gain.value=.55;osc.connect(g);g.connect(this.nodes.drumGate.gain);osc.start();fx.lfos.push({osc,g});}
       this.applyQfx();
     }
-    qfxStop(slot){const fx=this.qfxSlots.get(slot);if(!fx)return;for(const{osc,g}of fx.lfos){try{osc.stop();osc.disconnect();g.disconnect();}catch{}}this.qfxSlots.delete(slot);if(this.ctx){ramp(this.nodes.drumGate.gain,this.ctx.currentTime,1);if(!this.macro&&!Array.from(this.qfxSlots.values()).some(f=>f.type==='filter'||f.type==='phaser'))ramp(this.nodes.masterHPF.frequency,this.ctx.currentTime,20);this.applyQfx();}}
+    qfxStop(slot){const fx=this.qfxSlots.get(slot);if(!fx)return;for(const{osc,g}of fx.lfos){try{osc.stop();osc.disconnect();g.disconnect();}catch{}}this.qfxSlots.delete(slot);if(this.ctx){ramp(this.nodes.drumGate.gain,this.ctx.currentTime,1);
+      if(fx.throws)for(const tr of fx.throws){this.throwSend(tr,'space',false);if(tr!=='kick')this.throwSend(tr,'echo',false);}
+      if(fx.type==='crush'&&!Array.from(this.qfxSlots.values()).some(f=>f.type==='crush')){const n=this.nodes;n.qCrush.curve=null;if(fx.crushW){try{n.masterGate.disconnect(n.qCrushW);}catch{}n.qCrushW.parameters.get('amount').setValueAtTime(0,this.ctx.currentTime);}if(!this.macro)ramp(n.masterGate.gain,this.ctx.currentTime,1,.005);}
+      if(!this.macro&&!Array.from(this.qfxSlots.values()).some(f=>f.type==='filter'||f.type==='phaser'||f.type==='washout')){this.nodes.masterHPF.frequency.cancelScheduledValues(this.ctx.currentTime);ramp(this.nodes.masterHPF.frequency,this.ctx.currentTime,20);}this.applyQfx();}}
     deckPosition(time=this.ctx?.currentTime||0){const d=this.deck;if(!d.buffer)return 0;return ((d.offset+(d.isPlaying?(time-d.anchor)*d.speed:0))%d.buffer.duration+d.buffer.duration)%d.buffer.duration;}
     startDeck(){if(!this.ctx||!this.deck.buffer)return;const d=this.deck;this.stopDeck();const src=this.ctx.createBufferSource(),t=this.ctx.currentTime;src.buffer=d.buffer;src.loop=true;d.speed=this.getState().params.deck.speed/100;src.playbackRate.setValueAtTime(d.speed,t);src.connect(this.nodes.deckGain);src.start(t,d.offset);d.source=src;d.anchor=t;d.isPlaying=true;src.onended=()=>{src.disconnect();if(d.source===src){d.source=null;d.isPlaying=false;}};}
     stopDeck(){const d=this.deck;if(d.isPlaying)d.offset=this.deckPosition();const old=d.source;d.source=null;d.isPlaying=false;try{old?.stop();}catch{}try{old?.disconnect();}catch{}}
@@ -3917,7 +3937,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       ramp(n.deckGain.gain,t,p.vol/100);ramp(n.deckHP.frequency,t,20+p.lo*20);ramp(n.deckLP.frequency,t,Math.min(this.ctx.sampleRate*.45,20000-p.hi*195));
       const rate=p.speed/100;if(d.isPlaying&&rate!==d.speed){d.offset=this.deckPosition(t);d.anchor=t;d.speed=rate;d.source.playbackRate.setValueAtTime(rate,t);}
     }
-    async addAsset(id,name,bytes){await this.ensure();const buffer=await this.ctx.decodeAudioData(bytes.slice(0));if(buffer.duration>1800)throw new Error('Audio file exceeds 30 minutes.');const asset={id,name,bytes,buffer};this.assets.set(id,asset);return asset;}
+    async addAsset(id,name,bytes,maxSec=720){await this.ensure();const buffer=await this.ctx.decodeAudioData(bytes.slice(0));if(buffer.duration>maxSec*1.08)throw new Error('Audio file is longer than '+Math.round(maxSec/60*10)/10+' minutes.');const asset={id,name,bytes,buffer};this.assets.set(id,asset);return asset;}
     previewAsset(id){const a=this.assets.get(id);if(!a)return;this.stopPreview();const src=this.ctx.createBufferSource(),g=this.ctx.createGain(),t=this.ctx.currentTime;src.buffer=a.buffer;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.7,t+.003);src.connect(g);g.connect(this.nodes.previewGain);src.start(t);this.preview=src;src.onended=()=>{src.disconnect();g.disconnect();if(this.preview===src)this.preview=null;};}
     stopPreview(){try{this.preview?.stop();}catch{}this.preview=null;}
     /* TRACE REC-01 / SRC: https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/stop_event
@@ -4033,6 +4053,7 @@ function scheduleStep(tick,time){
       if(tick>0){if(_morph.active)tickMorph();if(COMPOSER.active)composerTick();if(r.director.enabled&&!COMPOSER.active&&tick%64===0)directorTick();}
     }
   }
+  if(TEMP.pending&&tick%16===0)tempApply();   // TRACE TEMP-01: BACK lands on the bar line
   moveTick(tick,time);
   const mutes=r.mode==='song'?Object.fromEntries(TRACKS.map(t=>[t,false])):computeEffectiveMutes(),pos=r.mode==='song'?C.songPosition(APP.state.song,r.song.startTick+tick):null;
   if(r.mode==='song'&&(!pos||(r.song.endTick!==null&&r.song.startTick+tick>=r.song.endTick))){s.endAt=time;return false;}
@@ -4618,7 +4639,7 @@ function kickBankReset(){const id=APP.runtime.bankAuditionId||APP.state.kickBank
   const i=APP.state.kickBank.patches.findIndex(k=>k.id===id);if(i<0)return;APP.state.kickBank.patches[i]={...KICK_PRESETS[i],sampleId:null};commit(false);renderKickBanks();toast('SYNTH PATCH RESTORED');}
 async function auditionKick(){await ensureAudio();const id=APP.runtime.bankAuditionId||APP.state.kickBank.active;engine.triggerDrum('kick',{...createEmptyStep(),on:true},engine.ctx.currentTime+.01,APP.state.params.drm,secondsPer16th(),id);}
 function wireKickBanks(){renderKickBanks();
-  $('file-kick-bank')?.addEventListener('change',run(async e=>{const f=e.target.files[0];if(!f)return;const id=APP.runtime.bankAuditionId;const a=await addAudioFile(f);const k=APP.state.kickBank.patches.find(k=>k.id===id);if(k)k.sampleId=a.id;e.target.value='';commit(false);renderKickBanks();toast('SAMPLE ASSIGNED TO '+id.toUpperCase());}));}
+  $('file-kick-bank')?.addEventListener('change',run(async e=>{const f=e.target.files[0];if(!f)return;const id=APP.runtime.bankAuditionId;const a=await addAudioFile(f,'sample');const k=APP.state.kickBank.patches.find(k=>k.id===id);if(k)k.sampleId=a.id;e.target.value='';commit(false);renderKickBanks();toast('SAMPLE ASSIGNED TO '+id.toUpperCase());}));}
 /* TRACE MOVES-01: phrase moves. Each pad is a move that knows where the phrase is and plays itself a different way
  * every time (a version is picked at random, never the same one twice running):
  *  BUILD   rises from the next bar to the next 4-bar line, then lands a DROP there.
@@ -4842,9 +4863,19 @@ function toggleMacro(name){if(MACROS.includes(name))return moveTap(name);const n
 function wireMacros(){for(const name of MACROS){const b=button(name,()=>toggleMacro(name),'macro');b.dataset.macro=name;b.id='macro-'+name.toLowerCase();$('macro-grid').append(b);}$('btn-macro-sync').onclick=moveAutoToggle;}
 const _qfxLatch={1:false,2:false,3:false,4:false},_qfxActive={1:false,2:false,3:false,4:false};
 function clearQuickFx(){for(let i=1;i<=4;i++){engine.qfxStop(i);_qfxActive[i]=false;$('qfx'+i+'-fire')?.classList.remove('active');}releaseGrid();}
-async function beginQfx(slot){await ensureAudio();const type=$('qfx'+slot+'-type').value,div=Number($('qfx'+slot+'-div').value);if(type==='roll'||type==='slip'){for(let i=1;i<=4;i++)if(i!==slot&&['roll','slip'].includes($('qfx'+i+'-type').value)){_qfxActive[i]=false;$('qfx'+i+'-fire').classList.remove('active');}await fireBeatGrid({duration:'hold',rollDiv:div,quant:'now'});}else engine.qfxStart(slot,type,div);}
-function stopQfx(slot){_qfxActive[slot]=false;$('qfx'+slot+'-fire').classList.remove('active');engine.qfxStop(slot);if(['roll','slip'].includes($('qfx'+slot+'-type').value))releaseGrid();}
-function installQuickFx(){for(let i=1;i<=4;i++){const row=document.createElement('div');row.className='qfx-row';const type=document.createElement('select');type.id='qfx'+i+'-type';type.setAttribute('aria-label','Quick effect '+i);setOptions(type,['roll','slip','gate','filter','reverb','delay','flange','phaser'],['roll','filter','reverb','delay'][i-1]);const div=document.createElement('select');div.id='qfx'+i+'-div';div.setAttribute('aria-label','Effect division '+i);setOptions(div,[[4,'1/4'],[8,'1/8'],[16,'1/16'],[32,'1/32']],8);const latch=button('LTCH',()=>{_qfxLatch[i]=!_qfxLatch[i];latch.classList.toggle('active',_qfxLatch[i]);if(!_qfxLatch[i])stopQfx(i);},'mini');const fire=button('GO',null,'mini');fire.id='qfx'+i+'-fire';let pressed=0;
+async function beginQfx(slot){await ensureAudio();const type=$('qfx'+slot+'-type').value,div=Number($('qfx'+slot+'-div').value);if(type==='tapestop')return fireTapeStop(slot);if(type==='roll'||type==='slip'){for(let i=1;i<=4;i++)if(i!==slot&&['roll','slip'].includes($('qfx'+i+'-type').value)){_qfxActive[i]=false;$('qfx'+i+'-fire').classList.remove('active');}await fireBeatGrid({duration:'hold',rollDiv:div,quant:'now'});}else engine.qfxStart(slot,type,div);}
+function stopQfx(slot){_qfxActive[slot]=false;$('qfx'+slot+'-fire').classList.remove('active');engine.qfxStop(slot);if(['roll','slip','tapestop'].includes($('qfx'+slot+'-type').value))releaseGrid();}
+/* TRACE QFX-PUNCH-01: TAPE STOP. The grid player plays the bar it captured; from the pad press on, each 1/32 slot plays on from
+ * where the last one ended at a falling speed (1 -> 0 over about 14 slots, a stepped tape-stop curve), then silence while held;
+ * letting go hands the sound straight back. */
+async function fireTapeStop(slot){const c=gridClock();if(!c||!gridAvailable())return;const N=32,lead=engine.backend==='AudioWorklet'?.014:.035,at=c.origin+Math.ceil((c.now+lead-c.origin)/c.base)*c.base;
+  const k=Math.floor((((at-c.origin)%c.bar+c.bar)%c.bar)/c.bar*N)%N,map=[],rates=[],gains=[];let pos=k/N;
+  for(let j=0;j<N;j++){const i=(k+j)%N,r=Math.max(0,Math.pow(Math.max(0,1-j/14),1.6));map[i]=((pos%1)+1)%1;rates[i]=Math.max(.001,r);gains[i]=r>.02?Math.min(1,.35+r):0;pos+=r/N;}
+  for(let i=0;i<N;i++)if(map[i]===undefined){map[i]=i/N;rates[i]=1;gains[i]=0;}
+  GRID.rates=rates;GRID.gains=gains;await fireBeatGrid({duration:'hold',map,quant:'now',time:at});
+  // the map repeats every bar: once the stop has run its course, a silent map takes over for as long as the pad is held
+  const sr=engine.ctx.sampleRate,stopAt=at+15*c.bar/N;engine.gridCommand({type:'map',at:Math.round(stopAt*sr),map:Array(N).fill(map[(k+14)%N]),rates:Array(N).fill(.001),gains:Array(N).fill(0)});}
+function installQuickFx(){for(let i=1;i<=4;i++){const row=document.createElement('div');row.className='qfx-row';const type=document.createElement('select');type.id='qfx'+i+'-type';type.setAttribute('aria-label','Quick effect '+i);setOptions(type,['roll','tapestop','washout','crush','slip','gate','filter','reverb','delay','flange','phaser'],['roll','tapestop','washout','crush'][i-1]);const div=document.createElement('select');div.id='qfx'+i+'-div';div.setAttribute('aria-label','Effect division '+i);setOptions(div,[[4,'1/4'],[8,'1/8'],[16,'1/16'],[32,'1/32']],8);const latch=button('LTCH',()=>{_qfxLatch[i]=!_qfxLatch[i];latch.classList.toggle('active',_qfxLatch[i]);if(!_qfxLatch[i])stopQfx(i);},'mini');const fire=button('GO',null,'mini');fire.id='qfx'+i+'-fire';let pressed=0;
     fire.addEventListener('pointerdown',run(async e=>{e.preventDefault();fire.setPointerCapture(e.pointerId);if(_qfxLatch[i]&&_qfxActive[i]){stopQfx(i);return;}const request=++pressed;_qfxActive[i]=true;fire.classList.add('active');await beginQfx(i);if(request!==pressed||!_qfxActive[i])stopQfx(i);}));const up=()=>{if(!_qfxLatch[i]){pressed++;stopQfx(i);}};fire.addEventListener('pointerup',up);fire.addEventListener('pointercancel',up);type.addEventListener('change',()=>{stopQfx(i);clearQuickFx();});div.addEventListener('change',()=>stopQfx(i));row.append(type,div,latch,fire);$('qfx-slots').append(row);}
   $('btn-qfx-clear').onclick=clearQuickFx;$('btn-qfx-open').onclick=()=>{$('qfx-panel').hidden=!$('qfx-panel').hidden;};$('btn-qfx-close').onclick=()=>{$('qfx-panel').hidden=true;clearQuickFx();};}
 const TILT={active:false,handler:null};
@@ -4884,12 +4915,36 @@ function renderSceneGrid(){const el=$('scene-grid');el.replaceChildren();for(let
 /* TRACE INST-01 / SRC: supplied sample bin, deck, Euclidean/arp/poly, MIDI.
  * IMPL: asset persistence, sample-safe UI text, shared XY mapping, explicit MIDI opt-in. */
 'use strict';
-async function addAudioFile(file){
-  if(file.size>64*1024*1024)throw new Error('Audio file exceeds 64 MB.');toast('DECODING '+file.name);const id=uid(),bytes=await file.arrayBuffer(),asset=await engine.addAsset(id,file.name,bytes);APP.runtime.ctx=engine.ctx;APP.runtime.nodes=engine.nodes;$('grid-backend').textContent=engine.backend;
+/* TRACE AUDIO-GUARD-01 (build 31): a file's length is read from its header BEFORE decoding (WAV and FLAC exactly, MP3 from its
+ * first frame's bitrate, anything else at 96 kbps), and each use has its own cap: drum and pad samples 30 s, vocals 3 min,
+ * DECK 12 min. It used to decode first and refuse after 30 min: a 64 MB MP3 could decode to over 1 GB of float32 first. */
+function audioSecondsEstimate(buf){const u=new Uint8Array(buf),n=u.length,str=(o,l)=>String.fromCharCode(...u.subarray(o,o+l)),dv=new DataView(u.buffer,u.byteOffset,u.byteLength);
+  try{if(n>44&&str(0,4)==='RIFF'&&str(8,4)==='WAVE'){let o=12,rate=0,ch=1,bits=16;while(o+8<=n){const id=str(o,4),len=dv.getUint32(o+4,true);if(id==='fmt '){ch=dv.getUint16(o+10,true);rate=dv.getUint32(o+12,true);bits=dv.getUint16(o+22,true);}if(id==='data'&&rate)return Math.min(len,n-o-8)/(rate*ch*bits/8);o+=8+len+(len&1);}}
+    if(n>42&&str(0,4)==='fLaC'){const sr=(u[18]<<12)|(u[19]<<4)|(u[20]>>4),tot=((u[21]&15)*2**32)+((u[22]<<24)>>>0)+(u[23]<<16)+(u[24]<<8)+u[25];if(sr&&tot)return tot/sr;}
+    let o=0;if(str(0,3)==='ID3')o=10+((u[6]&127)<<21|(u[7]&127)<<14|(u[8]&127)<<7|(u[9]&127));
+    for(let i=o;i<Math.min(n-4,o+65536);i++)if(u[i]===255&&(u[i+1]&0xE0)===0xE0){const ver=(u[i+1]>>3)&3,lay=(u[i+1]>>1)&3,bi=u[i+2]>>4;if(lay===1&&bi>0&&bi<15){const T1=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320],T2=[0,8,16,24,32,40,48,56,64,80,96,112,128,144,160];const kb=(ver===3?T1:T2)[bi];return (n-i)*8/(kb*1000);}}
+  }catch{}return n*8/96000;}
+/* TRACE MIC-TIDY-01 (build 31): a mic take (16-bit WAV) loses its leading silence (everything before the first 5 ms over -45 dBFS,
+ * keeping 10 ms before it) and is normalized so its peak sits at -1 dBFS. Returns {bytes, trimmedMs, gainDb}. */
+function micTidyWav(buf){const u=new Uint8Array(buf.buffer?buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength):buf),dv=new DataView(u.buffer),str=(o,l)=>String.fromCharCode(...u.subarray(o,o+l));
+  if(u.length<44||str(0,4)!=='RIFF'||str(8,4)!=='WAVE')return {bytes:buf,trimmedMs:0,gainDb:0};
+  let o=12,rate=48000,ch=1,bits=16,dOff=-1,dLen=0;while(o+8<=u.length){const id=str(o,4),len=dv.getUint32(o+4,true);if(id==='fmt '){ch=dv.getUint16(o+10,true);rate=dv.getUint32(o+12,true);bits=dv.getUint16(o+22,true);}if(id==='data'){dOff=o+8;dLen=Math.min(len,u.length-o-8);break;}o+=8+len+(len&1);}
+  if(dOff<0||bits!==16)return {bytes:buf,trimmedMs:0,gainDb:0};
+  const frames=Math.floor(dLen/(2*ch)),pcm=new Int16Array(u.buffer.slice(dOff,dOff+frames*2*ch)),win=Math.max(1,Math.round(rate*.005)),thr=32768*Math.pow(10,-45/20);
+  let start=0;find:for(let f=0;f<frames;f+=win){let m=0;for(let k=f;k<Math.min(frames,f+win);k++)for(let c=0;c<ch;c++){const v=Math.abs(pcm[k*ch+c]);if(v>m)m=v;}if(m>thr){start=Math.max(0,f-Math.round(rate*.01));break find;}if(f+win>=frames)start=0;}
+  let peak=0;for(let i=start*ch;i<pcm.length;i++){const v=Math.abs(pcm[i]);if(v>peak)peak=v;}
+  const g=peak>0?Math.min(16,32767*Math.pow(10,-1/20)/peak):1,n=(frames-start)*ch,out=new Uint8Array(44+n*2),ov=new DataView(out.buffer);
+  const w=(o,t)=>{for(let i=0;i<t.length;i++)out[o+i]=t.charCodeAt(i);};w(0,'RIFF');ov.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');ov.setUint32(16,16,true);ov.setUint16(20,1,true);ov.setUint16(22,ch,true);ov.setUint32(24,rate,true);ov.setUint32(28,rate*ch*2,true);ov.setUint16(32,ch*2,true);ov.setUint16(34,16,true);w(36,'data');ov.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++)ov.setInt16(44+i*2,Math.max(-32768,Math.min(32767,Math.round(pcm[start*ch+i]*g))),true);
+  return {bytes:out.buffer,trimmedMs:Math.round(start/rate*1000),gainDb:Math.round(20*Math.log10(g)*10)/10};}
+const AUDIO_CAPS={sample:[30,'DRUM AND PAD SAMPLES UP TO 30 SECONDS'],vocal:[180,'VOCALS UP TO 3 MINUTES'],deck:[720,'DECK FILES UP TO 12 MINUTES']};
+async function addAudioFile(file,use='deck'){
+  if(file.size>64*1024*1024)throw new Error('Audio file exceeds 64 MB.');const id=uid(),bytes=await file.arrayBuffer(),cap=AUDIO_CAPS[use]||AUDIO_CAPS.deck,est=audioSecondsEstimate(bytes);
+  if(est>cap[0]*1.08)throw new Error(cap[1]+' (THIS ONE IS ABOUT '+Math.round(est)+' S)');toast('DECODING '+file.name);const asset=await engine.addAsset(id,file.name,bytes,cap[0]);APP.runtime.ctx=engine.ctx;APP.runtime.nodes=engine.nodes;$('grid-backend').textContent=engine.backend;
   try{await dbWrite('assets',{id,name:file.name,bytes});}catch{toast('Audio loaded in memory; use SAVE JSON to keep it.',4500);}renderSampleBin();return asset;
 }
 function assignSampleToTrack(id,trackId){const a=engine.assets.get(id);if(!a)return;APP.state.sampleRefs[trackId]=id;APP.state.samplesMeta[trackId]={name:a.name,size:a.bytes.byteLength};APP.runtime.samples[trackId]=a.buffer;if(trackId==='kick'){APP.state.kickBank.active='original';APP.runtime.bankAuditionId='original';}commit();showMissingAssets();toast(trackId.toUpperCase()+' ASSIGNED');}
-async function loadDrumSample(track,file){const asset=await addAudioFile(file);assignSampleToTrack(asset.id,track);}
+async function loadDrumSample(track,file){const asset=await addAudioFile(file,'sample');assignSampleToTrack(asset.id,track);}
 function drawWaveform(canvas,buffer){if(!canvas||!buffer)return;const W=canvas.clientWidth,H=canvas.clientHeight;if(!W||!H)return;canvas.width=W;canvas.height=H;const g=canvas.getContext('2d'),a=buffer.getChannelData(0);g.fillStyle='#050505';g.fillRect(0,0,W,H);g.strokeStyle='#00afc9';g.beginPath();const step=Math.max(1,Math.ceil(a.length/W));for(let x=0;x<W;x++){let lo=0,hi=0;for(let i=x*step;i<Math.min((x+1)*step,a.length);i++){lo=Math.min(lo,a[i]);hi=Math.max(hi,a[i]);}g.moveTo(x,(1-hi*.9)*H/2);g.lineTo(x,(1-lo*.9)*H/2);}g.stroke();}
 function renderSampleBin(){
   const el=$('sample-bin-list');el.replaceChildren();const list=[...engine.assets.values()];$('sample-bin-status').textContent=list.length+' loaded';if(!list.length){el.append(textNode('p','ADD your audio files, then preview and assign.','small-note'));return;}
@@ -4904,7 +4959,7 @@ function analyzeBPM(buffer,fromSeconds=0){
 function wireSamplesAndDeck(){
   for(const t of TRACK_CONFIG.filter(t=>t.type==='drum'))$(t.inputId).addEventListener('change',run(async e=>{const file=e.target.files[0];if(file)await loadDrumSample(t.id,file);e.target.value='';}));
   $('btn-sample-bin').onclick=()=>{$('mod-sample-bin').hidden=!$('mod-sample-bin').hidden;renderSampleBin();};$('btn-sample-add').onclick=()=>$('file-sample-bin').click();$('btn-sample-stop').onclick=()=>engine.stopPreview();
-  $('file-sample-bin').addEventListener('change',run(async e=>{const failures=[];for(const f of Array.from(e.target.files)){try{await addAudioFile(f);}catch(err){failures.push(f.name+': '+err.message);}}e.target.value='';renderSampleBin();if(failures.length)throw new Error(failures.join('\n'));toast('SAMPLES ADDED');}));
+  $('file-sample-bin').addEventListener('change',run(async e=>{const failures=[];for(const f of Array.from(e.target.files)){try{await addAudioFile(f,'sample');}catch(err){failures.push(f.name+': '+err.message);}}e.target.value='';renderSampleBin();if(failures.length)throw new Error(failures.join('\n'));toast('SAMPLES ADDED');}));
   $('btn-deck-load').onclick=()=>$('file-deck').click();$('file-deck').addEventListener('change',run(async e=>{const file=e.target.files[0];if(!file)return;engine.stopDeck();const a=await addAudioFile(file);engine.deck.buffer=a.buffer;engine.deck.assetId=a.id;engine.deck.offset=0;$('deck-status').textContent=a.name;drawWaveform($('cv-deck'),a.buffer);e.target.value='';$('btn-deck-play').classList.remove('active');}));
   $('btn-deck-play').onclick=run(async()=>{await ensureAudio();if(!engine.deck.buffer)return toast('LOAD AN AUDIO FILE INTO THE DECK');if(engine.deck.isPlaying)engine.stopDeck();else engine.startDeck();$('btn-deck-play').classList.toggle('active',engine.deck.isPlaying);});
   $('btn-deck-rewind').onclick=()=>{const running=engine.deck.isPlaying;engine.stopDeck();engine.deck.offset=0;if(running)engine.startDeck();};
@@ -5942,7 +5997,7 @@ function vocalAnalyze(buffer){
 async function vocalAddBytes(bytes,name,src,type){
   const ext=type.includes('mpeg')?'.mp3':type.includes('webm')?'.webm':type.includes('mp4')?'.m4a':type.includes('wav')?'.wav':'';
   const file=new File([bytes],name.replace(/[^\w .:'-]/g,'').slice(0,48).trim()+ext,{type:type.split(';')[0]||'audio/mpeg'});
-  return vocalAddAsset(await addAudioFile(file),name,src);
+  return vocalAddAsset(await addAudioFile(file,'vocal'),name,src);
 }
 function vocalAddAsset(asset,name,src){
   const a=vocalAnalyze(asset.buffer),v=APP.state.vocal;
@@ -6081,7 +6136,7 @@ function wireVocal(){
   $('btn-voc-gen').onclick=run(async()=>{try{await elGenerate();}catch(e){vocStatus(e.message,true);throw e;}});
   $('btn-voc-rec').onclick=run(async()=>{try{await vocRecordToggle();}catch(e){vocStatus(e.message,true);throw e;}});
   $('btn-voc-file').onclick=()=>$('file-voc').click();
-  $('file-voc').addEventListener('change',run(async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;vocalAddAsset(await addAudioFile(f),f.name.replace(/\.[^.]+$/,''),'file');vocStatus('Imported '+f.name+'.');}));
+  $('file-voc').addEventListener('change',run(async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;vocalAddAsset(await addAudioFile(f,'vocal'),f.name.replace(/\.[^.]+$/,''),'file');vocStatus('Imported '+f.name+'.');}));
   const help=$('help-modal').querySelector('.modal-box');
   help.insertBefore(textNode('p','Vocal: open the VOCAL tab next to Acid Stab. Make a line with ElevenLabs (your key stays in this browser and is never saved into projects or exports), record the mic, or import a file. Silence is trimmed; PHRASE plays it all, 1–4 play chops. LOOP repeats the phrase on the bar every 1, 2, 4 or 8 bars. Hold THROW to send it into the delay.'),$('help-keys'));
   VOC.wired=true;renderElControls();syncVocalUI();
@@ -7236,7 +7291,8 @@ function wireJamBar(){
   const dice=button('🎲',null,'mini jb-dice');dice.id='jb-dice';dice.title='Tap: change 15-25 % of the line in key · hold: a fresh line';let dT=0,dLong=false;
   dice.addEventListener('pointerdown',()=>{dLong=false;clearTimeout(dT);dT=setTimeout(()=>{dLong=true;newRiff();},450);});dice.addEventListener('pointerup',()=>{clearTimeout(dT);if(!dLong)mutateRiff();});dice.addEventListener('pointerleave',()=>clearTimeout(dT));
   const pill=document.createElement('span');pill.className='jb-pill';pill.append(key,dice);
-  bar.append(u,r,len,pill,mb);sm.insertBefore(bar,grid);jamBarSync();
+  const snp=button('SNAP',()=>tempSave(),'mini');snp.title='Keep the loop and its sound as it is now';const bk=button('BACK',()=>tempBack(),'mini');bk.id='jb-back';bk.title='Return to the snapshot on the next bar';
+  bar.append(u,r,len,pill,snp,bk,mb);sm.insertBefore(bar,grid);jamBarSync();
 }
 function jamBarSync(){
   const mb=$('jb-midi');if(mb){const on=!!MX.names?.length;mb.classList.toggle('on',on);mb.textContent=on?'MIDI ●':'MIDI';}
@@ -7449,6 +7505,17 @@ function hasMotion(t,p=APP.state.patterns[APP.state.currentPattern]){return t===
 function clearMotion(t){const p=APP.state.patterns[APP.state.currentPattern];if(!hasMotion(t,p))return false;
   if(t==='bass')delete p.motion;else if(t==='acid2')delete p.motion2;else{delete p.dmotion[t];if(!Object.keys(p.dmotion).length)delete p.dmotion;}
   commit(false);if(typeof dmoSync==='function')dmoSync();toast((DOCK_NAMES[t]||t).toUpperCase()+' MOVES CLEARED');return true;}
+/* TRACE TEMP-01 (build 31): SNAP keeps the loop as it is now (its steps, every sound knob, the mix, the kick choice); BACK
+ * returns to it on the next bar while playing (at once when stopped), so you can mangle it live and land clean on the drop.
+ * One slot, in memory, not saved with the project. */
+const TEMP={snap:null,pending:false};
+function tempSave(){const S=APP.state;TEMP.snap=clone({idx:S.currentPattern,pattern:S.patterns[S.currentPattern],params:{syn:S.params.syn,syn2:S.params.syn2,drm:S.params.drm,fx:S.params.fx,engine:S.params.engine},mix:activeMix(),kick:S.kickBank.active});TEMP.pending=false;toast('SNAPSHOT TAKEN · BACK RETURNS TO IT ON THE NEXT BAR');}
+function tempApply(){const s=TEMP.snap;if(!s)return;const S=APP.state;TEMP.pending=false;
+  if(s.idx<S.patterns.length){S.currentPattern=s.idx;S.patterns[s.idx]=clone(s.pattern);}
+  for(const k of Object.keys(s.params))S.params[k]=clone(s.params[k]);
+  const m=activeMix();for(const t of Object.keys(s.mix))m[t]=clone(s.mix[t]);S.kickBank.active=s.kick;
+  engine.updateParams?.();engine.applyMixer?.();commit(false);}
+function tempBack(){if(!TEMP.snap)return toast('TAKE A SNAPSHOT FIRST (SNAP)');if(APP.runtime.isPlaying){TEMP.pending=true;toast('BACK TO THE SNAPSHOT ON THE NEXT BAR');}else{tempApply();toast('BACK TO THE SNAPSHOT');}}
 function trkStripRefresh(){const el=document.querySelector('.trk-strip');if(el&&TRK.open)el.replaceWith(buildTrkStrip(TRK.open));}
 function trkSpecs(t){
   const mix=k=>({label:{decay:'DECAY',pitch:'PITCH',drive:'DRIVE',filter:'FILTER',level:'LEVEL',pan:'PAN'}[k],min:{pitch:-12,filter:-100,decay:-100,pan:-100}[k]??0,max:{pitch:12}[k]??100,def:MIX_DEFAULT(t,k),get:()=>activeMix()[t][k]??MIX_DEFAULT(t,k),set:v=>{activeMix()[t][k]=v;engine.applyMixer?.();},fmt:mixFmt(k)});

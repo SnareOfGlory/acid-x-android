@@ -35,7 +35,7 @@
     const file = new File([bytes], name || 'audio', { type: mime || '' });
     await ensureAudio();
     if (purpose === 'sample') { await loadDrumSample(arg, file); }
-    else if (purpose === 'kickpad') { const a = await addAudioFile(file), k = APP.state.kickBank.patches.find(x => x.id === arg); if (k) { k.sampleId = a.id; commit(false); toast('SAMPLE ON ' + arg.toUpperCase().replace('-', ' ')); } }
+    else if (purpose === 'kickpad') { const a = await addAudioFile(file, 'sample'), k = APP.state.kickBank.patches.find(x => x.id === arg); if (k) { k.sampleId = a.id; commit(false); toast('SAMPLE ON ' + arg.toUpperCase().replace('-', ' ')); } }
     else if (purpose === 'deck') {
       engine.stopDeck(); const a = await addAudioFile(file);
       engine.deck.buffer = a.buffer; engine.deck.assetId = a.id; engine.deck.offset = 0; UI.deckBpm = null; toast('DECK: ' + a.name.toUpperCase());
@@ -52,7 +52,8 @@
       const bytes = __host.blobGet(r.key); __host.blobDel(r.key);
       if (!bytes || r.len < r.sr * .15) return toast('THE RECORDING WAS TOO SHORT');
       const d = new Date(), hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-      runT(async () => { await ensureAudio(); await vocalAddBytes(bytes, 'Mic ' + hm, 'mic', 'audio/wav'); toast('RECORDING ADDED · TAP THE PADS'); N.__dirty('vox'); });
+      const td = micTidyWav(bytes);   // TRACE MIC-TIDY-01: leading silence off, peak at -1 dB
+      runT(async () => { await ensureAudio(); await vocalAddBytes(td.bytes, 'Mic ' + hm, 'mic', 'audio/wav'); toast('RECORDING ADDED' + (td.trimmedMs > 30 ? ' · ' + td.trimmedMs + ' MS OF SILENCE CUT' : '') + ' · LEVELLED ' + (td.gainDb >= 0 ? '+' : '') + td.gainDb + ' DB · TAP THE PADS'); N.__dirty('vox'); });
     } else {
       const e = __host.micStart(); if (e) return toast(String(e).toUpperCase());
       UI.mic = { t0: performance.now(), timer: setTimeout(() => UI.mic && N.vocRec(), 20000) };
@@ -309,11 +310,14 @@
   N.enhFeel = f => { ENH.feel = f; enhLive(); };
   function jamseg() {
     const items = [], p = APP.state.patterns[APP.state.currentPattern], hasMo = !!(p.motion || p.motion2 || p.dmotion);
-    items.push(B([0, 0, 3, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
-    items.push(B([3, 0, 3, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
-    items.push(B([6.2, 0, 3.4, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
+    items.push(B([0, 0, 2, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
+    items.push(B([2, 0, 2.2, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
+    items.push(B([4.2, 0, 2.6, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
+    // TRACE TEMP-01: SNAP keeps the loop and its sound; BACK returns to it on the next bar
+    items.push(B([9, 0, 1.5, 1], 'SNAP', 'tempSave()', { style: 'chip', on: !!TEMP.snap, sub: TEMP.snap ? 'kept' : '' }));
+    items.push(B([10.5, 0, 1.5, 1], 'BACK', 'tempBack()', { style: 'chip', dim: !TEMP.snap, blink: TEMP.pending, sub: TEMP.pending ? 'next bar' : '' }));
     const ln = APP.runtime.editStep.track, lnMo = hasMotion(ln);   // TRACE MOTION-03: CLEAR is per lane (the selected one); hold = every lane
-    items.push(B([9.6, 0, 2.4, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
+    items.push(B([6.8, 0, 2.2, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
     return { cols: 12, rows: [0], items };
   }
   function enh() {

@@ -120,6 +120,28 @@ struct LofiProc : WorkletNode {
   }
 };
 
+// ------------------------------------------------------------------ acid-master-crush-v1
+// TRACE QFX-PUNCH-01: CRUSH STUTTER's master crusher: bit depth + sample-and-hold on both channels (amount 0 = a copy)
+struct MasterCrushProc : WorkletNode {
+  Param amount;
+  float h[2] = {0, 0}; int c = 0;
+  MasterCrushProc() { kind = "mcrush"; amount.init("amount", 0, 0, 1, false); params = {&amount}; }
+  void process(int64_t, double) override {
+    int ch = outChannels(inb.ch);
+    out.clear(ch);
+    if (inb.silent) return;
+    float a = amount.vals[0];
+    if (a <= 0.001f) { for (int k = 0; k < ch; k++) std::memcpy(out.d[k], inb.d[k < inb.ch ? k : 0], Q * 4); return; }
+    float qv = std::pow(2.f, 15 - a * 11.5f);
+    int step = 1 + (int)std::floor(a * a * 7);
+    for (int i = 0; i < Q; i++) {
+      if (c <= 0) { for (int k = 0; k < ch && k < 2; k++) h[k] = std::round(inb.d[k < inb.ch ? k : 0][i] * qv) / qv; c = step; }
+      c--;
+      for (int k = 0; k < ch && k < 2; k++) out.d[k][i] = h[k];
+    }
+  }
+};
+
 // ------------------------------------------------------------------ compressor DSP (browser design; look-ahead optional)
 struct CompDSP {
   float sr;
@@ -354,6 +376,7 @@ Node* makeWorklet(Engine& E, const std::string& name, const Json& opts) {
   if (name == "acid-ladder-v1") n = new LadderProc(E);
   else if (name == "acid-crusher-v3") n = new CrusherProc();
   else if (name == "acid-vocal-lofi-v1") n = new LofiProc();
+  else if (name == "acid-master-crush-v1") n = new MasterCrushProc();
   else if (name == "acid-grid-v3") n = new GridProc(E);
   else if (name == "acid-zldyn-v1") n = new CompNode(E, (int)po.get("preDelay").num(0), (float)po.get("attackScale").num(1), po.get("instant").truthy(), "zldyn");
   if (!n) return nullptr;

@@ -16,8 +16,8 @@
   'use strict';
   const G = globalThis;
   const UI = { tab: 'jam', momMenu: null, xySnap: true, xy: { x: .5, y: .5 }, qfxHeld: {} };
-  const QFX_TYPES = ['roll', 'slip', 'gate', 'filter', 'reverb', 'delay', 'flange', 'phaser'];
-  const QFX_DEF = ['roll', 'filter', 'reverb', 'delay'];
+  const QFX_TYPES = ['roll', 'tapestop', 'washout', 'crush', 'slip', 'gate', 'filter', 'reverb', 'delay', 'flange', 'phaser'];
+  const QFX_DEF = ['roll', 'tapestop', 'washout', 'crush'];
   const XY_MODES = [['kaoss', 'KAOSS', 'X = echo + reso · down = muffle the mix · up = bright + space'], ['filter', 'FILTER', 'down = low-pass · up = high-pass (whole mix) · X = resonance'], ['break', 'BREAK', 'Y = drums down · X/Y = echo / space throws'], ['acid', 'ACID', 'Y = 303 cutoff + squelch · X = drive + reso']];
   const ls = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
   const lset = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -30,6 +30,7 @@
   // stand-ins for the page's selects the quick effects and the XY pad read
   function boot() {
     let saved = []; try { saved = JSON.parse(ls('acidx.nqfx', '[]')) || []; } catch (e) {}
+    if (saved.join() === 'roll,filter,reverb,delay') saved = [];   // TRACE QFX-PUNCH-01: the old default slots become BEAT REPEAT / TAPE STOP / HP WASHOUT / CRUSH STUTTER
     for (let i = 1; i <= 4; i++) {
       $('qfx' + i + '-type').value = QFX_TYPES.includes(saved[i - 1]) ? saved[i - 1] : QFX_DEF[i - 1];
       $('qfx' + i + '-div').value = '8';
@@ -229,7 +230,8 @@
   function pads() {
     const v = ['tb2', 'drums', 'slice'].includes(KEYS.voice) ? KEYS.voice : 'bass', dr = v === 'drums', sl = v === 'slice', items = [];
     [['drums', 'DRUMS'], ['bass', '303'], ['tb2', 'TB 2'], ['slice', 'VOX']].forEach(([id, l], i) => items.push(B([i * 1.9, 0, 1.9, 1], l, 'NATIVE.padVoice(' + q(id) + ')', { on: v === id, hue: id === 'drums' ? '#ff7a45' : id === 'slice' ? '#ff8fb0' : hue(id === 'tb2' ? 'acid2' : 'bass') })));
-    items.push(B([7.6, 0, 1.9, 1], 'SNAP', 'NATIVE.padSnap()', { on: !!APP.state.stab.snap, style: 'chip' }));
+    const bt = !!(G.__acidAudio && G.__acidAudio.bluetooth);
+    items.push(B([7.6, 0, 1.9, 1], 'SNAP', 'NATIVE.padSnap()', { on: !!APP.state.stab.snap, style: 'chip', sub: bt && !APP.state.stab.snap ? 'BLUETOOTH' : '', blink: bt && !APP.state.stab.snap }));   // TRACE BT-LATENCY-01
     items.push(B([9.5, 0, 2.5, 1], KEYS.rec ? '● REC ON' : '● REC', 'NATIVE.padRec()', { on: KEYS.rec, hue: RED }));
     if (dr) {
       items.push(T([0, 1, 1.8, 1], 'REPEAT', { size: 9.5 }));
@@ -270,11 +272,12 @@
       else if (qn === m) sub = m === 'DROP' && MV.land ? MV.land.fl[1] : MV.next ? MV.next.fl[1] : '';
       items.push(B([(i % 4) * 3, 1 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: cur, blink: qn === m, sub, hue: m === 'WASH' ? '#3fd0e6' : '#ff7a1a' }));
     });
-    items.push(T([0, 3, 8, 1], 'QUICK FX · hold, double-tap to latch', { size: 9.5 }));
+    items.push(T([0, 3, 8, 1], 'PUNCH-IN FX · hold (snaps back when you let go), double-tap to latch', { size: 9.5 }));
     items.push(B([8, 3, 4, 1], engine.abOriginal ? 'BACK TO NEW' : 'HEAR ORIGINAL', 'NATIVE.hearOriginal()', { on: !!engine.abOriginal, style: 'chip' }));
     for (let i = 1; i <= 4; i++) {
       const ty = $('qfx' + i + '-type').value, dv = $('qfx' + i + '-div').value;
-      items.push({ t: 'pad', r: [(i - 1) * 3, 4, 3, 1], label: ty.toUpperCase() + (['roll', 'slip', 'gate'].includes(ty) ? ' 1/' + dv : ''), hue: '#3fd0e6', latch: true, down: 'NATIVE.qfxDown(' + i + ')', up: 'NATIVE.qfxUp(' + i + ')' });
+      const QN = { roll: 'BEAT REPEAT', tapestop: 'TAPE STOP', washout: 'HP WASHOUT', crush: 'CRUSH STUTTER' };   // TRACE QFX-PUNCH-01
+      items.push({ t: 'pad', r: [(i - 1) * 3, 4, 3, 1], label: (QN[ty] || ty.toUpperCase()) + (['roll', 'slip', 'gate', 'crush'].includes(ty) ? ' 1/' + dv : ''), hue: '#3fd0e6', latch: true, down: 'NATIVE.qfxDown(' + i + ')', up: 'NATIVE.qfxUp(' + i + ')' });
       items.push(B([(i - 1) * 3, 5, 3, 1], 'CHANGE ›', 'NATIVE.qfxNext(' + i + ')', { style: 'chip' }));
     }
     return { cols: 12, rows: [24, 48, 48, 24, 60, 30], items };
@@ -634,6 +637,8 @@
     // PADS
     padVoice(id) { KEYS.voice = id; KEYS.lastIdx = null; keysSave(); if (KEYS.rec) playTakeStart(); },
     padSnap() { APP.state.stab.snap = !APP.state.stab.snap; saveStateDebounced(); },
+    // TRACE BT-LATENCY-01: over Bluetooth the sound comes out ~0.15-0.3 s after a tap; say so once (non-blocking) and point at SNAP
+    audioRoute() { const a = G.__acidAudio || {}; if (a.bluetooth && !UI.btWarned) { UI.btWarned = true; toast('BLUETOOTH OUTPUT · THE SOUND LAGS ABOUT 0.2 S BEHIND YOUR TAPS · PADS → SNAP PUTS THEM ON THE BEAT', 6000); } if (!a.bluetooth) UI.btWarned = false; },
     padRec() { KEYS.rec = !KEYS.rec; KEYS.lastIdx = null; if (KEYS.rec) { playTakeStart(); if (!APP.runtime.isPlaying) toast('PRESS PLAY, THEN PLAY THE PADS TO RECORD'); } },
     padRep(n) { KEYS.rep = n; keysSave(); },
     padOct(d) { KEYS.oct = Math.max(-1, Math.min(2, KEYS.oct + d)); },

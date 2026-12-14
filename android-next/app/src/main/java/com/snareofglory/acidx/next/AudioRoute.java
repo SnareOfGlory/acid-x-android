@@ -20,7 +20,7 @@ final class AudioRoute {
     private final Handler main = new Handler(Looper.getMainLooper());
     private int routed = -1;
     String name = "PHONE";
-    boolean mpc, usb;
+    boolean mpc, usb, bluetooth;   // TRACE BT-LATENCY-01: Android plays over Bluetooth when no USB or wired output is there
 
     AudioRoute(Context c) { am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE); }
 
@@ -49,12 +49,13 @@ final class AudioRoute {
             String n = String.valueOf(d.getProductName()).toLowerCase();
             if (isUsb(t)) r = n.contains("mpc") ? 3 : 2;
             else if (isWired(t)) r = 1;
-            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) bt = true;
+            if (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == 26 /* TYPE_BLE_HEADSET */ || t == 27 /* TYPE_BLE_SPEAKER */) bt = true;
             if (r > rank) { rank = r; best = d; }
         }
         int id = best == null ? 0 : best.getId();
         mpc = rank == 3;
         usb = rank >= 2;
+        bluetooth = rank == 0 && bt;
         name = best != null ? String.valueOf(best.getProductName()).trim() : bt ? "BLUETOOTH" : "PHONE SPEAKER";
         if (name.isEmpty()) name = usb ? "USB AUDIO" : "WIRED OUTPUT";
         if (id != routed) { routed = id; Core.setOutputDevice(id); }
@@ -64,8 +65,8 @@ final class AudioRoute {
     void tellCore() {
         try {
             JSONObject j = new JSONObject();
-            j.put("name", name); j.put("mpc", mpc); j.put("usb", usb); j.put("wired", routed > 0 && !usb);
-            Core.post("window.__acidAudio=" + j + ";NATIVE.__dirty&&NATIVE.__dirty('audio')");
+            j.put("name", name); j.put("mpc", mpc); j.put("usb", usb); j.put("wired", routed > 0 && !usb); j.put("bluetooth", bluetooth);
+            Core.post("window.__acidAudio=" + j + ";NATIVE.__dirty&&NATIVE.__dirty('audio');NATIVE.audioRoute&&NATIVE.audioRoute()");
         } catch (Exception ignored) {}
     }
 }

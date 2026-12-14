@@ -258,3 +258,15 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
 - Drum cache: drumKey() / drumLearn() were never called (not in any commit of this repo), so every hit is synthesized
   live and pitch motion cannot miss a cache. Left as live synthesis (resampling a cached hit would also shorten it);
   the dead code goes in the cleanup.
+
+## Build 31 — live section
+
+- **TEMP-01 · SNAP / BACK.** SNAP keeps the pattern, the sound settings, the mix and the kick. BACK puts them back on the next bar line while playing, or straight away when stopped.
+- **QFX-PUNCH-01 · punch-in pads.** The four FX pads default to BEAT REPEAT, TAPE STOP, HP WASHOUT and CRUSH STUTTER. Older setups with roll/filter/reverb/delay move to the new four. All four snap back on release.
+  - TAPE STOP plays on through the grid player with falling speed (1 → 0 over about 14 thirty-seconds), then a silent map keeps the stop held until release.
+  - HP WASHOUT sweeps the master high-pass to 1.6 kHz and throws every track into SPACE (and ECHO, kick excepted). The tails ring out after release.
+  - CRUSH STUTTER routes the master through `acid-master-crush-v1` (bit depth plus sample-and-hold, amount .72; native: `MasterCrushProc`), gated at the pad's division.
+  - Master glue, sidechain and the tanh limiter are unchanged.
+- **AUDIO-GUARD-01 · length caps.** Imports are checked before decoding: WAV and FLAC lengths exact, MP3 from the first frame's bitrate, anything else assumed at 96 kbps. Caps: drum and pad samples 30 s, vocals 3 min, deck tracks 12 min. `engine.addAsset` re-checks after decoding.
+- **MIC-TIDY-01 · mic takes.** Silence before the first 5 ms window above −45 dBFS is cut, keeping 10 ms of lead-in. The peak is normalized to −1 dBFS, with gain capped at +24 dB so a near-silent take is not blown up to noise.
+- **BT-LATENCY-01 · Bluetooth.** AudioRoute reports Bluetooth outputs. The app warns once (non-blocking), and the PADS SNAP chip blinks with "BLUETOOTH" until input quantize is on.
