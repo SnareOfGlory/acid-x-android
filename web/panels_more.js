@@ -312,7 +312,8 @@
     items.push(B([0, 0, 3, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
     items.push(B([3, 0, 3, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
     items.push(B([6.2, 0, 3.4, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
-    items.push(B([9.6, 0, 2.4, 1], 'CLEAR', 'NATIVE.motionClear()', { style: 'chip', dim: !hasMo }));
+    const ln = APP.runtime.editStep.track, lnMo = hasMotion(ln);   // TRACE MOTION-03: CLEAR is per lane (the selected one); hold = every lane
+    items.push(B([9.6, 0, 2.4, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
     return { cols: 12, rows: [0], items };
   }
   function enh() {
@@ -329,6 +330,7 @@
   }
   // ---------------- motion recording (the lane knobs on JAM) ----------------
   N.motionRec = () => { DOCK.motionRec = !DOCK.motionRec; if (!DOCK.motionRec) commit(false); else if (!APP.runtime.isPlaying) toast('PRESS PLAY, THEN MOVE A KNOB TO RECORD IT'); else toast('MOTION REC: HOLD A 303 KNOB OR A DRUM PITCH KNOB WHILE IT PLAYS'); };
+  N.motionClearT = t => { if (!clearMotion(t)) toast('NO MOVES ON ' + (DOCK_NAMES[t] || t).toUpperCase() + ' · HOLD CLEAR FOR EVERY LANE'); };
   N.motionClear = () => { const p = APP.state.patterns[APP.state.currentPattern]; if (!(p.motion || p.motion2 || p.dmotion)) return; delete p.motion; delete p.motion2; delete p.dmotion; commit(false); toast('MOTION CLEARED FROM THIS LOOP'); };
   // a finger on a lane knob: what it records is the knob's own parameter
   N.knobGrab = (t, i, on) => {

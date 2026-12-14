@@ -150,7 +150,8 @@ final class JamView extends View {
     private long downAt;
     // TRACE PLOCK-02: a long press (0.35 s) on a step holds it: the lane knobs become that step's knobs (PROB, RATCHET, locks)
     private boolean longFired;
-    private final Runnable longPress = () -> {
+    private final Runnable longPress = this::onLongPress;
+    private void onLongPress() {
         int[] st = stepAt(downX, downY);
         if (st == null) return;
         longFired = true;
@@ -158,12 +159,13 @@ final class JamView extends View {
         String t = Ui.TRACKS[st[0]];
         host.selectLane(t);
         host.action("NATIVE.stepHold(" + Core.s(t) + "," + st[1] + ")");
-    };
+    }
 
     private float[] keyBox() { float r = getWidth() - Ui.dp(46); return new float[]{r - Ui.dp(96), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private float[] diceBox() { float r = getWidth() - Ui.dp(2); return new float[]{r - Ui.dp(44), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private static boolean in(float[] b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] + Ui.dp(4); }
-    private final Runnable diceLong = () -> { longFired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); host.action("NATIVE.diceNew()"); };
+    private final Runnable diceLong = this::onDiceLong;
+    private void onDiceLong() { longFired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); host.action("NATIVE.diceNew()"); }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {

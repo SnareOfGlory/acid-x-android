@@ -248,3 +248,13 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
   phone. KEY opens the root / mode picker (picking one locks the key and moves off-key notes into it). The dice changes
   15-25 % of the TB line's sounding notes, slides and accents, every note in key (with no key: the pitches the line
   already uses); holding it rolls a fresh line in key and keeps the sound. Both through UNDO.
+- MOTION-03: motion per lane. JAM's CLEAR clears the selected lane's moves (CLEAR 303 / TB 2 / KICK ...); hold it for
+  every lane. The web lane strip has REC MOVES and CLEAR MOVES. Recording itself was working (tested: 12 cutoff steps
+  recorded from the lane knob while playing).
+- KNOB-COALESCE-01: a knob drag sends at most one value per frame (touch delivers 120+ moves a second; each ran a full
+  parameter update, ~0.16 ms on a desktop core); the last value always lands before done(). Live 303 changes were
+  already smoothed (setTarget ramps), so there was no zipper path; the "JSON bridge" in the change list does not exist
+  (knob values reach the engine as a short JS call).
+- Drum cache: drumKey() / drumLearn() were never called (not in any commit of this repo), so every hit is synthesized
+  live and pitch motion cannot miss a cache. Left as live synthesis (resampling a cached hit would also shorten it);
+  the dead code goes in the cleanup.

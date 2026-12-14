@@ -92,6 +92,12 @@ final class KnobsView extends View {
     }
 
     private int grabbed = -1;
+    // TRACE KNOB-COALESCE-01: a drag sends at most one value per frame (touch can deliver 120+ moves a second; each one ran a
+    // full parameter update in the engine, ~0.16 ms on a desktop core). The last value always lands, and before done().
+    private String pendingSet;
+    private final Runnable flushSet = this::flushPending;
+    private void flushPending() { if (pendingSet != null) { String js = pendingSet; pendingSet = null; host.action(js); host.knobsChanged(this); } }
+    private void flushNow() { removeCallbacks(flushSet); flushSet.run(); }
 
     private int knobAt(float x, float y) {
         if (knobs == null || y < top()) return -1;
@@ -136,8 +142,9 @@ final class KnobsView extends View {
                     accum -= stepv;
                     double v = Math.max(min, Math.min(max, k.optDouble("value", 0) + stepv));
                     try { k.put("value", v); } catch (Exception ignored) {}
-                    host.action(binding.set(k, drag, v));
-                    host.knobsChanged(this);
+                    boolean queued = pendingSet != null;
+                    pendingSet = binding.set(k, drag, v);
+                    if (!queued) postOnAnimation(flushSet);
                     invalidate();
                 }
                 return true;
@@ -145,6 +152,7 @@ final class KnobsView extends View {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 if (throwing) { throwing = false; host.action(binding.throwJs(false)); invalidate(); }
+                flushNow();
                 if (drag >= 0) host.action(binding.done());
                 if (grabbed >= 0) { String g = binding.grab(grabbed, false); if (g != null) host.action(g); grabbed = -1; }
                 drag = -1;
