@@ -19,3 +19,11 @@ add_library(acidxn SHARED
 target_include_directories(acidxn PRIVATE ${E} ${ROOT}/core ${ROOT}/third_party/dr_libs)
 target_compile_options(acidxn PRIVATE -O3 -Wall -Wno-unused-variable -Wno-unused-function -Wno-unused-private-field)
 target_link_libraries(acidxn oboe quickjs pffft mediandk android log m)
+
+# TRACE ACIDX-16K: the previous ARM64 library used 4 KiB LOAD alignment.
+# SRC https://developer.android.com/guide/practices/page-sizes
+# IMPL Keep NDK r27 while aligning the native library for 16 KiB devices.
+target_link_options(acidxn PRIVATE
+  "-Wl,-z,max-page-size=16384"
+  "-Wl,-z,common-page-size=16384"
+)

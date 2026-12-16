@@ -32,6 +32,7 @@ mapfile -t signers < <(awk '/^Signer #[0-9]+ certificate SHA-256 digest: / {prin
 grep -Eq "^package: name='com\.snareofglory\.acidx\.next' versionCode='$version' versionName='1\.0\.$version'([[:space:]]|$)" "$stage/badging.txt" || fail 'incorrect package or version'
 "$buildtools/zipalign" -c -v 4 "$apk" > "$stage/alignment.txt"
 python3 - "$apk" <<'PY'
+import struct
 import sys
 import zipfile
 with zipfile.ZipFile(sys.argv[1]) as apk:
@@ -41,18 +42,48 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     for name in ('AndroidManifest.xml', 'classes.dex', 'lib/arm64-v8a/libacidxn.so', 'assets/js/scripts.txt'):
         if name not in apk.namelist() or not apk.getinfo(name).file_size:
             raise SystemExit(f'Missing/empty release APK entry: {name}')
-    if any(n.startswith('lib/armeabi-v7a/') for n in apk.namelist()):
-        raise SystemExit('32-bit armeabi-v7a library still packed')
+    # TRACE ACIDX-16K: verify both uncompressed APK storage and ELF segments.
+    # SRC https://developer.android.com/guide/practices/page-sizes
+    # SRC https://gabi.xinuos.com/elf/07-pheader.html
+    # IMPL Fail this release on any ABI, packaging or alignment mismatch.
+    lib = 'lib/arm64-v8a/libacidxn.so'
+    if [n for n in apk.namelist() if n.endswith('.so')] != [lib]:
+        raise SystemExit('Expected only libacidxn.so for arm64-v8a')
+    info = apk.getinfo(lib)
+    with open(sys.argv[1], 'rb') as source:
+        source.seek(info.header_offset + 26)
+        name_size, extra_size = struct.unpack('<HH', source.read(4))
+    data_offset = info.header_offset + 30 + name_size + extra_size
+    if info.compress_type != zipfile.ZIP_STORED or data_offset % 16384:
+        raise SystemExit('Native library must be stored at a 16 KiB APK offset')
+    elf = apk.read(info)
+    if elf[:6] != b'\x7fELF\x02\x01' or struct.unpack_from('<H', elf, 18)[0] != 183:
+        raise SystemExit('Native library must be little-endian ELF64 for AArch64')
+    phoff = struct.unpack_from('<Q', elf, 32)[0]
+    size, count = struct.unpack_from('<HH', elf, 54)
+    if size != 56 or phoff + count * size > len(elf):
+        raise SystemExit('Invalid ELF64 program header table')
+    loads = 0
+    for i in range(count):
+        kind, _, offset, address, _, _, _, align = struct.unpack_from(
+            '<IIQQQQQQ', elf, phoff + size * i
+        )
+        if kind == 1:
+            loads += 1
+            if align < 16384 or align & (align - 1) or (address - offset) % align:
+                raise SystemExit(f'ELF segment {i} failed 16 KiB alignment ({align})')
+    if not loads:
+        raise SystemExit('No loadable ELF segments found')
     for script in apk.read('assets/js/scripts.txt').decode('utf-8').splitlines():
         if script and not apk.getinfo('assets/js/' + script).file_size:
             raise SystemExit(f'Empty script: {script}')
-print('PASS: APK integrity, arm64 library only, and bundled scripts')
+print('PASS: APK integrity, ARM64 only, 16 KiB APK and ELF alignment, and bundled scripts')
 PY
 cp "$apk" "$stage/$name"
 {
     printf 'Package: com.snareofglory.acidx.next\nVersion: %s\n' "$version"
     cat "$stage/signature.txt" "$stage/badging.txt" "$stage/alignment.txt"
-    printf '\nPASS: APK integrity, both native architectures, and bundled scripts\n'
+    printf '\nPASS: APK integrity, ARM64 only, 16 KiB APK and ELF alignment, and bundled scripts\n'
     printf 'Physical-device performance and visual acceptance still require target device testing.\n'
 } > "$stage/$name.verification.txt"
 (cd "$stage" && sha256sum "$name" > "$name.sha256")
