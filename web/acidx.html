@@ -2017,12 +2017,15 @@ globalThis.acidKickHit=function(X){
     const fd=m.fadeT*Math.sqrt(D),tl0=m.beats?Math.max(.05,m.tailLen*4*(X.stepDur||.107)*D-5*fd):m.tailLen*D,revAt=m.rev?4*(X.stepDur||.107)*m.rev.start:0,
       tl=m.rev?Math.max(.04,Math.min(tl0,revAt-1.2*fd-m.rev.gap)):tl0,kp=Math.round((.25+.75*k1)*(.85+.15*HV)*DRV*20)/20;
     const o=osc(),n1=121,c1=new Float32Array(n1),n2=96,c2=new Float32Array(n2),tEnd=tl+5*fd;
-    for(let i=0;i<n1;i++)c1[i]=fH(m,i*.0005,tl,tr);
-    for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
-    o.frequency.setValueCurveAtTime(c1,time,.06);o.frequency.setValueCurveAtTime(c2,time+.0605,tEnd-.0605);
+    // KICK-FORGE-10: a hit shorter than the 60 ms attack curve (HARDER at low DECAY with a ratchet or a fast tempo) gets one
+    // curve over its whole length: a second curve of zero or negative length throws a RangeError in a browser
+    if(tEnd>.0625){for(let i=0;i<n1;i++)c1[i]=fH(m,i*.0005,tl,tr);for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
+      o.frequency.setValueCurveAtTime(c1,time,.06);o.frequency.setValueCurveAtTime(c2,time+.0605,tEnd-.0605);}
+    else{for(let i=0;i<n1;i++)c1[i]=fH(m,i/(n1-1)*tEnd,tl,tr);o.frequency.setValueCurveAtTime(c1,time,tEnd);}
     const env=gain(0),ec=new Float32Array(48);for(let i=0;i<48;i++)ec[i]=Math.exp(-3.4539*(i/47*5*fd)/fd);ec[47]=0;
     const SW=m.scr&&m.scr.end?Math.min(tl*.8,m.scr.end*4*(X.stepDur||.107)):0;   // KICK-FORGE-09: the screech's punch window
-    const PD=SW?m.scr.duck:m.punch?m.punch.duck:1,PT_=SW||(m.punch?m.punch.hold+m.punch.fade:.001);   // under the punch the body comes in late
+    // KICK-FORGE-10: the punch ramp ends by the time the tail fade starts (a ramp inside a value curve is a NotSupportedError in a browser)
+    const PD=SW?m.scr.duck:m.punch?m.punch.duck:1,PT_=Math.min(SW||(m.punch?m.punch.hold+m.punch.fade:.001),tl-.0002);   // under the punch the body comes in late
     // KICK-FORGE-09: tin = how hard the body goes into the drive once the punch is over (the rawstyle tail is a saturated note,
     // not a square: its 3rd harmonic ~15 dB down, the 5th ~28); the punch stays hard because the screech and grit drive it
     const T1=m.tin||1;
@@ -2105,37 +2108,17 @@ globalThis.acidDrumModelHit=function(X){
   // attack-then-exponential envelope on a gain param: 0 → a over att, held until t+hold, then decays with time constant tau
   const ad=(g,t,a,att,tau,hold=0)=>{g.setValueAtTime(0,t);g.linearRampToValueAtTime(a,t+att);if(hold>0)g.setValueAtTime(a,t+att+hold);g.setTargetAtTime(0,t+att+hold,tau);return t+att+hold+tau*7;};
   const vca=(src,a,att,tau,hold=0,t=time)=>{const g=ctx.createGain();keep.push(g);const e=ad(g.gain,t,a,att,tau,hold);src.connect(g);return [g,e];};
-  const stair=n=>{n=Math.max(3,Math.round(n));const key='q'+n;let c=curves.get(key);if(!c){c=new Float32Array(4096);for(let i=0;i<4096;i++){const x=i/4095*2-1;c[i]=Math.round(x*n)/n;}curves.set(key,c);}const ws=ctx.createWaveShaper();ws.curve=c;ws.oversample='none';keep.push(ws);return ws;};
   let end=time+.3;
   if(type==='snare'){
-    const sn=get('snap',p.snare.snap),tone=get('tone',p.snare.tone),dk=2**((get('decay',50)-50)/40),len=Math.min(step.len||1,3),f0=(150+tone*1.1)*PR*rnd(.004),HA=1.15-.3*HV;
-    const G={'909':1.04,'808':.94,rim:1.95,break:1.14,crush:.98}[MD]||1;
-    const lvl=gain(.9*G*rnd(.03));
-    const pre=MD==='crush'?stair(6+tone*.1):shp({'909':1.8,'808':1.4,rim:2.5,break:2.2}[MD]||1.6),post=MD==='crush'?biq('lowpass',cap(6000*PR),.6):null;
-    bus.connect(pre);if(post){pre.connect(post);post.connect(lvl);}else pre.connect(lvl);lvl.connect(out);
-    const tones=(modes,w,drop,dropT)=>{let e=time;for(const [m,a,tau] of modes){const o=osc(w,f0*m*drop),[g,ge]=vca(o,a*A*HA,.001,tau*dk);o.frequency.exponentialRampToValueAtTime(f0*m,time+dropT);g.connect(bus);o.start(time);o.stop(ge);track(o,g);e=Math.max(e,ge);}return e;};
+    // HA: harder hits shift the balance toward the click (the lane output already rises with velocity^1.3)
+    const sn=get('snap',p.snare.snap),tone=get('tone',p.snare.tone),dk=2**((get('decay',50)-50)/40),HA=1.15-.3*HV;
+    const lvl=gain(.9*1.95*rnd(.03)),pre=shp(2.5);bus.connect(pre);pre.connect(lvl);lvl.connect(out);
     const noise=(chain,l,att,tau,t=time)=>{const n=nz(t,att+tau*7+.01);let x=n;for(const b of chain){x.connect(b);x=b;}const [g,ge]=vca(x,l,att,tau,0,t);g.connect(bus);track(n,g);return ge;};
-    if(MD==='909'){
-      const e1=tones([[1.18,.42,.032],[2.05,.22,.02]],'triangle',1.15,.01);
-      const e2=noise([biq('highpass',1800*PR,.5),biq('lowpass',cap((7500+tone*30)*PR),.5)],(.5+sn*.007)*A*(.55+.45*HV),.0012,(.04+sn*.0008)*dk*len);
-      end=Math.max(e1,e2)+.02;
-    }else if(MD==='808'){
-      const e1=tones([[1.55,.5,.055],[3.1,.12+tone*.003,.028]],'sine',1.08,.006);
-      const e2=noise([biq('highpass',cap(2600*PR),.5)],(.3+sn*.006)*A*(.55+.45*HV),.001,(.035+sn*.0005)*dk*len);
-      end=Math.max(e1,e2)+.02;
-    }else if(MD==='rim'){
+    // SC-FORGE: CLASSIC, 909, 808, BREAK, CRUSH and the rest play through acidSCHit (matched to his samples); only RIM is made here
+    if(MD==='rim'){
       const r=PR*(.8+tone*.004),hp=biq('highpass',300,.7);hp.connect(bus);let e=time;
       for(const [f,a,tau] of [[455,.7,.007],[1667,.5,.005]]){const o=osc('sine',f*r),[g,ge]=vca(o,a*A*HA,.0004,tau*dk);g.connect(hp);o.start(time);o.stop(ge);track(o,g);e=Math.max(e,ge);}
       const e2=noise([biq('highpass',cap(5000*PR),.6)],sn/100*.5*A,.0003,.0015);end=Math.max(e,e2)+.02;
-    }else if(MD==='break'){
-      const e1=tones([[1,.55,.075],[2.3,.2,.03]],'sine',1.35,.018);
-      const e2=noise([biq('bandpass',cap((3800+tone*20)*PR),.6),biq('lowpass',cap(11000*PR),.5)],(.45+sn*.005)*A*(.55+.45*HV),.0015,(.06+sn*.0007)*dk*len);
-      const e3=noise([biq('lowpass',cap(2800*PR),.5)],.12*A,.004,.1*dk,time+.006);
-      end=Math.max(e1,e2,e3)+.02;
-    }else{ // crush
-      const e1=tones([[1,.5,.05]],'sine',1.2,.012);
-      const e2=noise([biq('highpass',1200*PR,.5)],(.45+sn*.004)*A*(.55+.45*HV),.001,(.07+sn*.0008)*dk*len);
-      end=Math.max(e1,e2)+.02;
     }
   }else if(type==='hat'){
     const dec=get('decay',p.hat.decay),tone=get('tone',p.hat.tone),ln=step.len||1,L=ln>1?(.18+dec/100*.5)*Math.min(ln,4)/2:.03+dec/100*.12;
@@ -2148,7 +2131,7 @@ globalThis.acidDrumModelHit=function(X){
       bus.connect(hp);hp.connect(amp);mix.connect(bp);bp.connect(amp);amp.connect(tame);tame.connect(lvl);lvl.connect(out);
       stopT=ad(amp.gain,time,.9*3*A,.0005,tau);
       const n=nz(time,stopT-time);n.connect(bus);track(n);
-      for(const f of [3400,5100,6800]){const o=osc('square',f*rate*rnd(.003));o.connect(mix);o.start(time);o.stop(stopT);track(o);}
+      for(const f of [3420,4970,7310]){const o=osc('square',f*rate*rnd(.003));o.connect(mix);o.start(time);o.stop(stopT);track(o);}   // HAT-909-02: was 3400/5100/6800, an exact 2:3:4 (a 1.7 kHz chord)
     }else if(MD==='tick'){
       const t2=ln>1?tau:Math.min(tau,.006+dec*.0002),hp=biq('highpass',cap(9000*rate),.7);
       bus.connect(hp);hp.connect(amp);amp.connect(lvl);lvl.connect(out);
@@ -2166,25 +2149,13 @@ globalThis.acidDrumModelHit=function(X){
     }
     end=stopT+.02;
   }else{ // clap
-    const dec=get('decay',p.clap.decay),tone=get('tone',p.clap.tone),len=Math.min(step.len||1,3),bpF=cap((750+tone*15)*PR)*rnd(.02),tauT=(.05+dec*.0035)*len;
-    const G={'909':.73,'808':1.47,snap:.89,big:.58}[MD]||1;
-    const lvl=gain(2.1*G*rnd(.04)),glue=shp(MD==='big'?2:1.5);bus.connect(glue);glue.connect(lvl);lvl.connect(out);
-    // hands: one noise source through a gate that opens n times; returns the time of the last burst
-    const hands=(dest,n,gap,jit,tau)=>{const src=nz(time,.12),g=ctx.createGain();keep.push(g);src.connect(g);g.connect(dest);track(src,g);const P=g.gain;P.setValueAtTime(0,time);let t=time;
-      for(let b=0;b<n;b++){const a=.85*A*(.6+.4*HV)*(b===n-1?1:.75+.25*Math.random());P.setValueAtTime(0,t);P.linearRampToValueAtTime(a,t+.0007);P.setTargetAtTime(0,t+.0012,tau);if(b<n-1)t+=gap+Math.random()*jit;}return t;};
-    const tail=(t,f,q,l,tau)=>{const n=nz(t,tau*8),b=biq('bandpass',f,q),[g,e]=vca(b,l,.003,tau,0,t);n.connect(b);g.connect(bus);track(n,g);return e;};
-    if(MD==='909'){
-      const bp=biq('bandpass',bpF*1.25,1.6),hp=biq('highpass',500,.6);bp.connect(hp);hp.connect(bus);
-      const t=hands(bp,3,.0105,.003,.003);end=tail(t,bpF*1.1,.9,.5*A*(.7+.3*HV),tauT)+.02;
-    }else if(MD==='808'){
-      const bp=biq('bandpass',bpF*1.05,3.2);bp.connect(bus);const t=hands(bp,3,.007,.002,.0022);end=tail(t,bpF,2,.38*A*(.7+.3*HV),tauT*.6)+.02;
-    }else if(MD==='snap'){
+    const dec=get('decay',p.clap.decay),tone=get('tone',p.clap.tone);
+    const lvl=gain(2.1*.89*rnd(.04)),glue=shp(1.5);bus.connect(glue);glue.connect(lvl);lvl.connect(out);
+    // SC-FORGE: CLASSIC, 909, 808, BIG and the rest play through acidSCHit; only SNAP is made here
+    if(MD==='snap'){
       const n=nz(time,.05),b=biq('bandpass',cap(2300*PR*(.8+tone*.004)),2.2),[g,e]=vca(b,.9*A,.0006,.005+dec*.00008);n.connect(b);g.connect(bus);track(n,g);
       const o=osc('sine',1900*PR),[og,oe]=vca(o,.35*A,.0003,.004);o.frequency.exponentialRampToValueAtTime(1100*PR,time+.006);og.connect(bus);o.start(time);o.stop(oe);track(o,og);
       end=Math.max(e,oe)+.02;
-    }else{ // big
-      const split=gain(1),b1=biq('bandpass',bpF*.8,1.4),b2=biq('bandpass',cap(bpF*1.7),1.4);split.connect(b1);split.connect(b2);b1.connect(bus);b2.connect(bus);
-      const t=hands(split,5,.006,.008,.0032);end=tail(t,bpF,.8,.55*A*(.7+.3*HV),tauT*1.15)+.02;
     }
   }
   return end;
@@ -4035,8 +4006,8 @@ function scheduleStep(tick,time){
     if(isAcidT(t)){const tr=activeMix()?.[t]?.pitch||0;if(tr)step={...step,n:clamp(step.n+tr,-36,36)};}
     for(let rat=0;rat<(step.r||1);rat++){
       const when=time+shift+rat*stepDur/(step.r||1);
-      if(t==='bass')engine.trigger303(step,when,params.syn,stepDur/(step.r||1),{nextTie});else if(t==='acid2')engine.trigger303b(step,when,params.syn2||APP.state.params.syn2,stepDur/(step.r||1),{nextTie});
-      else engine.triggerDrum(t,step,when,params.drm,stepDur/(step.r||1),kickId,refs);
+      try{if(t==='bass')engine.trigger303(step,when,params.syn,stepDur/(step.r||1),{nextTie});else if(t==='acid2')engine.trigger303b(step,when,params.syn2||APP.state.params.syn2,stepDur/(step.r||1),{nextTie});
+      else engine.triggerDrum(t,step,when,params.drm,stepDur/(step.r||1),kickId,refs);}catch(e){schedError(t,e);}
     }
   }
   // TRACE VOCAL-01: the vocal phrase loops on bar lines every N bars (song or jam clock).
@@ -4073,7 +4044,7 @@ function schedulerTick(){
     /* TRACE HEALTH-02: a hiccup under 3 s no longer stops the music: the missed steps are skipped and playback carries on in time. */
     let n=0;while(s.nextNoteTime<now+.02&&n++<2048)advanceStep();audioHealthSample(-1,.2);}
   const ahead=schedAhead(s,now);audioHealthSample(s.nextNoteTime-now,ahead);if(s.nextNoteTime<now){s.late=(s.late||0)+1;if(s.late>=6&&!s.lateWarned&&s.scheduleAheadSec>=AHEAD_MAX){s.lateWarned=true;toast('THE PHONE IS FALLING BEHIND: CLOSE OTHER APPS OR TABS',6000);}}
-  schedFill(now+ahead);
+  try{schedFill(now+ahead);}catch(e){schedError('sequencer',e);}
   s.timerId=setTimeout(schedulerTick,s.lookaheadMs);
 }
 /* TRACE LATENCY-04: look-ahead adapts. 60 ms when the phone keeps up (was a fixed 100 ms + 25 ms timer). The first 3 s after PLAY
@@ -4089,8 +4060,14 @@ function schedAhead(s,now){const margin=s.nextNoteTime-now;s.calm??=now;
  * sheet or the note editor), the next 180 ms of notes are scheduled first, so a slow redraw can never make a note late.
  * Knob moves and mutes never trigger this, so they still land within the short look-ahead. */
 let SCHED_BUSY=false;
+/* TRACE SCHED-SAFE-01: an error in one hit or one step no longer stops the sequencer. It used to escape schedFill, so
+ * schedulerTick never re-armed its timer: the music froze while PLAY stayed lit (in a browser, HARDER or INDUSTRIAL at low
+ * DECAY with a ratchet did it). The failing hit or step is skipped and reported once. */
+const SCHED_ERR=new Set();
+function schedError(where,e){const k=where+'|'+(e&&e.name);if(SCHED_ERR.has(k))return;SCHED_ERR.add(k);try{console.error('[acid-x] '+where,e);}catch{}
+  try{toast(String(where).toUpperCase()+' HIT SKIPPED (ERROR: '+String(e&&e.message||e).slice(0,70)+')',5000);}catch{}}
 function schedFill(until){const r=APP.runtime,s=r.sched,ctx=engine.ctx;if(SCHED_BUSY||!ctx||!r.isPlaying||s.endAt!==null)return;SCHED_BUSY=true;
-  try{let guard=0;while(s.nextNoteTime<until&&guard++<128){if(!scheduleStep(s.tick,s.nextNoteTime))break;advanceStep();}}finally{SCHED_BUSY=false;}}
+  try{let guard=0;while(s.nextNoteTime<until&&guard++<128){let go=true;try{go=scheduleStep(s.tick,s.nextNoteTime);}catch(e){schedError('step',e);}if(!go)break;advanceStep();}}finally{SCHED_BUSY=false;}}
 function schedBoost(){const ctx=engine.ctx;if(ctx&&APP.runtime.isPlaying)schedFill(ctx.currentTime+.18);}
 function schedGuardInstall(){for(const n of ['renderSequencerGrid','renderPatternBank','renderChainReadout','setView','nedShow','updateGridUI','saveState','syncVocalUI']){const o=window[n];if(typeof o!=='function'||o.__boost)continue;const w=function(...a){schedBoost();return o.apply(this,a);};w.__boost=true;window[n]=w;}
   for(const ev of ['pointerdown','click'])document.addEventListener(ev,e=>{if(e.target.closest?.('.pd-tabs,.th-label,#btn-tb,#btn-jam-view,#btn-mixer,#btn-perf'))schedBoost();},true);}

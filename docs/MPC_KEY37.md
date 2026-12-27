@@ -292,3 +292,24 @@ on the whole mix. The sheet now says so under the knobs, and the labels carry it
 - **Build.** arm64-v8a only (armeabi-v7a dropped; 32-bit-only phones can no longer install). Native `ScriptNode` and the
   shim's `createScriptProcessor` removed (the native engine always has worklets; the stub produced no sound).
   Dead `drumKey`/`drumLearn` removed. Phone audio byte-identical before/after (default groove; dice + beat repeat).
+
+## Build 34 — audit of Gemini's drum findings
+
+Each claim was checked against the code and measured; only the ones the evidence backed were changed.
+- **KICK-FORGE-10 · real crash (browser).** Every kick was run through Chrome's automation rules (1,714,608 hits: 21 kicks ×
+  DECAY 0–100 × length × 50–300 BPM × ratchet 1/2/3/4 × TUNE × PITCH × BUILD/DROP drive). Before: 31,104 failing hits —
+  HARDER (zero/negative curve length; punch ramp inside the tail curve) and INDUSTRIAL (punch ramp inside the tail curve),
+  at low DECAY with ratchets or fast tempos. Not HARDSTYLE/RAWSTYLE/GABBER/HARDCORE, which never failed. In real Chrome,
+  HARDER at DECAY 0 with a 4× ratchet threw a RangeError and the sequencer froze with PLAY lit. After: 0 failures.
+  The phone's native engine never threw on these (it ends such a curve at its last value).
+- **SCHED-SAFE-01.** An error in any hit or step is skipped and reported once instead of stopping the sequencer
+  (schedulerTick re-arms its timer whatever happens). Injected-failure test: old build froze (tick stuck, −54 dB), new keeps playing.
+- **HAT-909-02.** The 909 hat's three squares were 3400/5100/6800 Hz, an exact 2:3:4 (a 1.7 kHz chord, peaks +11 to +14 dB
+  over the noise). Now 3420/4970/7310 Hz (no simple ratios; Gemini's suggested set had an octave pair, 3180/6370). Level unchanged.
+- **Not changed, with the evidence:** snare "inverted velocity" — the lane output already rises with velocity^1.3, so the
+  body still grows ~9 dB from velocity 35 to 100 while the click grows more (deliberate: DRUM-VEL-01). The 909/808/BREAK/CRUSH
+  snare and 909/808/BIG clap recipes it audited never played: those models run through acidSCHit (renders byte-identical
+  after deleting them, so they are gone now). HARDER's 2 ms fade: no click measured at the cut (3–8 kHz is 52 dB under the body
+  there vs 35 dB during the held tail), and his reference ends hard at the beat. RING hat near-fifth: intended clang.
+  TICK at 9 kHz: phone speakers lose lows, not 9–11 kHz. SHAKER open steps: longer by design.
+- tools/drum_models.js now mirrors what ships (it still carried pre-forge kick code).

@@ -228,12 +228,15 @@ globalThis.acidKickHit=function(X){
     const fd=m.fadeT*Math.sqrt(D),tl0=m.beats?Math.max(.05,m.tailLen*4*(X.stepDur||.107)*D-5*fd):m.tailLen*D,revAt=m.rev?4*(X.stepDur||.107)*m.rev.start:0,
       tl=m.rev?Math.max(.04,Math.min(tl0,revAt-1.2*fd-m.rev.gap)):tl0,kp=Math.round((.25+.75*k1)*(.85+.15*HV)*DRV*20)/20;
     const o=osc(),n1=121,c1=new Float32Array(n1),n2=96,c2=new Float32Array(n2),tEnd=tl+5*fd;
-    for(let i=0;i<n1;i++)c1[i]=fH(m,i*.0005,tl,tr);
-    for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
-    o.frequency.setValueCurveAtTime(c1,time,.06);o.frequency.setValueCurveAtTime(c2,time+.0605,tEnd-.0605);
+    // KICK-FORGE-10: a hit shorter than the 60 ms attack curve (HARDER at low DECAY with a ratchet or a fast tempo) gets one
+    // curve over its whole length: a second curve of zero or negative length throws a RangeError in a browser
+    if(tEnd>.0625){for(let i=0;i<n1;i++)c1[i]=fH(m,i*.0005,tl,tr);for(let i=0;i<n2;i++)c2[i]=fH(m,.0605+i/(n2-1)*(tEnd-.0605),tl,tr);
+      o.frequency.setValueCurveAtTime(c1,time,.06);o.frequency.setValueCurveAtTime(c2,time+.0605,tEnd-.0605);}
+    else{for(let i=0;i<n1;i++)c1[i]=fH(m,i/(n1-1)*tEnd,tl,tr);o.frequency.setValueCurveAtTime(c1,time,tEnd);}
     const env=gain(0),ec=new Float32Array(48);for(let i=0;i<48;i++)ec[i]=Math.exp(-3.4539*(i/47*5*fd)/fd);ec[47]=0;
     const SW=m.scr&&m.scr.end?Math.min(tl*.8,m.scr.end*4*(X.stepDur||.107)):0;   // KICK-FORGE-09: the screech's punch window
-    const PD=SW?m.scr.duck:m.punch?m.punch.duck:1,PT_=SW||(m.punch?m.punch.hold+m.punch.fade:.001);   // under the punch the body comes in late
+    // KICK-FORGE-10: the punch ramp ends by the time the tail fade starts (a ramp inside a value curve is a NotSupportedError in a browser)
+    const PD=SW?m.scr.duck:m.punch?m.punch.duck:1,PT_=Math.min(SW||(m.punch?m.punch.hold+m.punch.fade:.001),tl-.0002);   // under the punch the body comes in late
     // KICK-FORGE-09: tin = how hard the body goes into the drive once the punch is over (the rawstyle tail is a saturated note,
     // not a square: its 3rd harmonic ~15 dB down, the 5th ~28); the punch stays hard because the screech and grit drive it
     const T1=m.tin||1;
