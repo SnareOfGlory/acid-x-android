@@ -823,7 +823,12 @@ globalThis.acidSCHit=function(X){
        d.vocal.clips.push({id:c.id,name:safeText(c.name,'Vocal',60),src:['eleven','mic','file'].includes(c.src)?c.src:'file',start,end,chops:pts,gain:clamp(finite(c.gain,1),.1,8)});}
      d.vocal.active=d.vocal.clips.some(c=>c.id===vr.active)?vr.active:(d.vocal.clips[0]?.id||null);}
     if(object(raw.midiMap)){d.midiMap={};for(const [cc,m] of Object.entries(raw.midiMap)){if(!/^\d+$/.test(cc)||+cc>127||!object(m))continue;if(['syn','fx','drm','bpm','xy'].includes(m.cat))d.midiMap[cc]={cat:m.cat,sub:safeText(m.sub)||null,param:safeText(m.param),label:safeText(m.label)};}}
-    {const fx=d.params?.fx;const dl=fx?.delay||0,vb=fx?.verb||0;if(dl||vb){
+    /* TRACE FX-MIGRATE-02: this moves a pre-send project's global delay/reverb into the track sends, once. It used to run on
+     * every load, undo and redo, and fx.delay/fx.verb are live again as the 303 ECHO / 303 SPACE knobs: each pass added the
+     * knob's value to the 303 and drum ECHO/SPACE and reset the knob to 0, so the sends crept to 100. Projects saved since the
+     * per-track sends exist carry echo/space in their mixer and are left alone. */
+    const fxLegacy=!(object(raw.mixer)&&Object.values(raw.mixer).some(m=>object(m)&&('echo' in m||'space' in m)));
+    {const fx=d.params?.fx;const dl=fx?.delay||0,vb=fx?.verb||0;if(fxLegacy&&(dl||vb)){
       const mv=mx=>{if(!mx)return;for(const t of ['bass','acid2']){if(!mx[t])continue;mx[t].echo=clamp(Math.round((mx[t].echo||0)+dl),0,100);mx[t].space=clamp(Math.round((mx[t].space||0)+vb*.83),0,100);}
         for(const t of ['kick','snare','hat','clap']){if(mx[t])mx[t].space=clamp(Math.round((mx[t].space||0)+vb*.7),0,100);}};
       mv(d.mixer);for(const m of d.moments||[])mv(m?.mixer);for(const s of d.song?.sections||[])mv(s?.mix);
@@ -4508,9 +4513,13 @@ function momentFlushMix(){const r=APP.runtime,pm=r.pendingMix;if(!pm)return;r.pe
 function momentStop(){const r=APP.runtime;r.pendingMoment=null;momentFxCancel();DIR.cur=null;DIR.change=null;DIR.next=null;if(r.pendingMix)setTimeout(momentFlushMix,0);setTimeout(()=>{syncMuteButtons();syncDock();if(TB.open)tbSync();},0);wakeRelease();}
 function dockMS(key,t){
   const r=APP.runtime;
-  if(!(r.isPlaying&&MOM.sync)){if(r.pendingMix){delete r.pendingMix[key][t];}mutateState(()=>APP.state[key][t]=!APP.state[key][t],false);syncMuteButtons();return;}
+  /* TRACE MS-EXCL-01: mute and solo on one track are exclusive: turning one on turns the other off in the same tap.
+   * Solo used to win silently, so M on a soloed track did nothing until S was tapped too. */
+  const other=key==='mutes'?'solos':'mutes';
+  if(!(r.isPlaying&&MOM.sync)){if(r.pendingMix){delete r.pendingMix[key][t];delete r.pendingMix[other][t];}mutateState(()=>{APP.state[key][t]=!APP.state[key][t];if(APP.state[key][t])APP.state[other][t]=false;},false);syncMuteButtons();return;}
   r.pendingMix??={mutes:{},solos:{}};const cur=!!APP.state[key][t],tgt=t in r.pendingMix[key]?r.pendingMix[key][t]:cur,next=!tgt;
   if(next===cur)delete r.pendingMix[key][t];else r.pendingMix[key][t]=next;
+  if(next){const oc=!!APP.state[other][t];if(oc)r.pendingMix[other][t]=false;else delete r.pendingMix[other][t];}
   if(!Object.keys(r.pendingMix.mutes).length&&!Object.keys(r.pendingMix.solos).length)r.pendingMix=null;
   hap(8);syncMuteButtons();
 }

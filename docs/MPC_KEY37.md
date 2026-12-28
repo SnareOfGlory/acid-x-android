@@ -313,3 +313,23 @@ Each claim was checked against the code and measured; only the ones the evidence
   there vs 35 dB during the held tail), and his reference ends hard at the beat. RING hat near-fifth: intended clang.
   TICK at 9 kHz: phone speakers lose lows, not 9–11 kHz. SHAKER open steps: longer by design.
 - tools/drum_models.js now mirrors what ships (it still carried pre-forge kick code).
+
+## Build 35 — audit of Gemini's 18-point mix checklist
+
+Checked against the code and against renders from the engine itself (the analysed WAV was not available).
+- **FX-MIGRATE-02 · the ECHO/SPACE creep (real).** The state validator moved `fx.delay`/`fx.verb` into the track sends on
+  every load, undo, redo and import, but those are the live 303 ECHO / 303 SPACE knobs: each pass added the knob value to the
+  303 and drum ECHO/SPACE and reset the knob. Reproduced: 303 ECHO 40 + 303 SPACE 40, four reloads → 303 ECHO 58→98→100,
+  303 SPACE →100, snare SPACE →100, knob 0. Now runs only for projects saved before per-track sends existed.
+- **MS-EXCL-01.** Mute and solo on one track are exclusive (solo used to win silently, so M on a soloed track did nothing);
+  same in ON BAR mode. Phone MIX: M and S are full 2-column buttons on 46 dp rows (were 1 column, ~24 dp wide); channel view 48 dp.
+- **DRY-ALL-02.** DRY ALL also zeroes 303 ECHO / 303 SPACE and releases held or latched throws.
+- **REC-FADE-01.** Phone mix recordings fade in over 5 ms and out over 20 ms.
+- **Not changed, with the evidence:** kick timing measured 400.0000 ms ±0.0000 at 150 BPM (the scheduler already runs on the
+  audio clock; a reverse-bass kick fooled the same onset method into ±7.6 ms). Oscillators are band-limited tables (as Blink).
+  Echo/space returns are high-passed (140/280/320 Hz); every send at 100 lowered <180 Hz by ~2 dB. Master has a 20 Hz HPF.
+  Flat tops and big sample jumps are the kicks' own clipped waveforms (same counts with the master clipper removed; the plain
+  groove has 70 jumps >0.8 in 5 s, 0 isolated clicks); the ±0.91367 ceiling is the 0.98 safety clip × MASTER 100. TAPE STOP's
+  held silence and CRUSH STUTTER's quantized quiet parts are exact zeros by design (Gemini's own data: 0 hard-edge dropouts).
+  Sidechain and offbeat hats explain the sub/high anti-correlation. Mix near-mono (L/R 0.996): instruments and echo are mono,
+  reverb is stereo — a design choice, not a fault.

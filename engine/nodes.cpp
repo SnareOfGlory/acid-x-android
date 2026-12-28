@@ -822,10 +822,18 @@ std::string Engine::recordingWav(int id) {
   put32(16, 16); put16(20, 1); put16(22, 2); put32(24, (uint32_t)sr); put32(28, (uint32_t)sr * 4); put16(32, 4); put16(34, 16);
   std::memcpy(&wav[36], "data", 4); put32(40, (uint32_t)(total * 2));
   size_t o = 44;
+  // TRACE REC-FADE-01: a recording starts and stops wherever the music is, so its first and last samples could be loud
+  // (a pop when the file is played). It now fades in over 5 ms and out over 20 ms.
+  const size_t frames = total / 2, fin = std::min(frames / 2, (size_t)(sr * 0.005)), fout = std::min(frames / 2, (size_t)(sr * 0.020));
+  size_t idx = 0;
   for (size_t i = 0; i < r->chunks.size(); i++) {
     size_t n = (i + 1 == r->chunks.size()) ? r->used : RecNode::CH;
-    for (size_t k = 0; k < n; k++) {
-      float v = std::max(-1.f, std::min(1.f, r->chunks[i][k]));
+    for (size_t k = 0; k < n; k++, idx++) {
+      const size_t fr = idx / 2;
+      float g = 1.f;
+      if (fr < fin) g = (float)fr / (float)fin;
+      if (frames - 1 - fr < fout) g = std::min(g, (float)(frames - 1 - fr) / (float)fout);
+      float v = std::max(-1.f, std::min(1.f, r->chunks[i][k] * g));
       int16_t s = (int16_t)std::lrint(v * 32767);
       wav[o++] = s & 255; wav[o++] = (s >> 8) & 255;
     }

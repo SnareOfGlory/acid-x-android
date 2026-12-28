@@ -182,15 +182,15 @@
       const n = mixChCount(t), lv = mixSpec(t, 'level');
       items.push(B([2 * j, 1, 2, 1], mixName(t), 'NATIVE.mixSel(' + q(t) + ')', { hue: hue(t), sub: n ? n + ' CHANGED' : lv.fmt(lv.get()), dim: !!(S.mutes[t]) }));
       items.push(mixFader(t, 'level', [2 * j, 2, 2, 1], { label: '' }));
-      items.push(...mixMS(t, [2 * j, 3, 1, 1], [2 * j + 1, 3, 1, 1]));
+      items.push(...mixMS(t, [2 * j, 3, 2, 1], [2 * j, 4, 2, 1]));   // TRACE MS-EXCL-01: M and S full width, own rows (were 1 column, ~24 dp)
     });
     items.push(B([12, 1, 2, 1], 'MASTER', 'NATIVE.mixSel("master")', { hue: '#ffb347', sub: 'OPEN' }));
     items.push(mixMaster([12, 2, 2, 1]));
-    items.push(B([12, 3, 2, 1], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip' }));
-    items.push(B([0, 4, 5, 1], 'ALL VALUES · ' + mixTotal() + ' CHANGED', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
-    items.push(B([5, 4, 5, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
-    items.push(B([10, 4, 4, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
-    return { cols: 14, rows: [22, 42, 0, 34, 34], flex: 170, items, hint: 'Faders here are LEVEL. Tap a name for its pan, tone, filter, drive, echo, space, decay and pitch.' };
+    items.push(B([12, 3, 2, 2], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip', sub: 'MUTES' }));
+    items.push(B([0, 5, 5, 1], 'ALL VALUES · ' + mixTotal() + ' CHANGED', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
+    items.push(B([5, 5, 5, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
+    items.push(B([10, 5, 4, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
+    return { cols: 14, rows: [22, 42, 0, 46, 46, 34], flex: 140, items, hint: 'Faders here are LEVEL. Tap a name for its pan, tone, filter, drive, echo, space, decay and pitch.' };
   }
   // one instrument open; the others faded along the top
   function mixChannel(sel) {
@@ -219,7 +219,7 @@
       items.push({ t: 'pad', r: [c, 3, 3, 1], label: l, hue: hue(sel), latch: true, style: 'small', down: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',true)', up: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',false)' });
     const n = mixChCount(sel);
     items.push(B([10, 3, 4, 1], 'HOLD RESET ' + (sel === 'bass' ? '303' : sel === 'acid2' ? 'TB 2' : mixName(sel)), '', { hold: 'NATIVE.mixResetCh(' + q(sel) + ')', hue: RED, style: 'chip', dim: !n }));
-    return { cols: 14, rows: [44, 0, 0, 38], flex: 120, items, hint: mixName(sel) + (n ? ' · ' + n + ' CHANGED' : '') + ' · double-tap a fader = default · faded names switch instrument' };
+    return { cols: 14, rows: [44, 0, 0, 48], flex: 115, items, hint: mixName(sel) + (n ? ' · ' + n + ' CHANGED' : '') + ' · double-tap a fader = default · faded names switch instrument' };
   }
   function mix() {
     const sel = UI.mixSel;
@@ -633,7 +633,13 @@
     },
     throwSend(t, k, on) { if (on) run(async () => { await ensureAudio(); engine.throwSend(t, k, true); })(); else if (engine.ctx) engine.throwSend(t, k, false); },
     muteSync() { MOM.sync = !MOM.sync; lset('acidx.muteSync', MOM.sync ? '1' : '0'); if (!MOM.sync && typeof momentFlushMix === 'function') momentFlushMix(); },
-    dryAll() { const m = activeMix(); for (const t of TRACKS) { m[t].echo = 0; m[t].space = 0; } engine.applyMixer && engine.applyMixer(); commit(false); toast('ALL ECHO AND SPACE OFF · UNDO BRINGS THEM BACK'); },
+    // TRACE DRY-ALL-02: also the 303 ECHO / 303 SPACE knobs and any throw still held or latched, so one tap really is dry
+    dryAll() {
+      const m = activeMix(); for (const t of TRACKS) { m[t].echo = 0; m[t].space = 0; }
+      const fx = APP.state.params.fx; fx.delay = 0; fx.verb = 0;
+      for (const key of Object.keys(engine.throws || {})) { const [t, k] = key.split(':'); engine.throwSend(t, k, false); }
+      engine.applyMixer && engine.applyMixer(); engine.updateParams && engine.updateParams(); commit(false); toast('ALL ECHO AND SPACE OFF · UNDO BRINGS THEM BACK');
+    },
     // PADS
     padVoice(id) { KEYS.voice = id; KEYS.lastIdx = null; keysSave(); if (KEYS.rec) playTakeStart(); },
     padSnap() { APP.state.stab.snap = !APP.state.stab.snap; saveStateDebounced(); },
