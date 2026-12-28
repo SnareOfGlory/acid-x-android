@@ -1613,7 +1613,20 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       n.bassStrip=mkStrip(n.master);n.bassDuck.connect(n.bassStrip.input);n.strip2=mkStrip(n.master);n.duck2.connect(n.strip2.input);
       n.drumComp=ctx.createDynamicsCompressor();Object.assign(n.drumComp.threshold,{value:-15});n.drumComp.knee.value=6;n.drumComp.ratio.value=4;n.drumComp.attack.value=.005;n.drumComp.release.value=.12;
       n.drumSat=ctx.createWaveShaper();n.drumSatIn=gain(1/STRIP_DRIVE_RANGE);n.drumSat.curve=wideDistortionCurve(8);/* TRACE DRIVE-02: same curve inside +-1, carried on smoothly to +-4 (a kick over 1.0 was clipped flat here: RUMBLE 1.24, HARDER 2) *//* TRACE MUD-01: softer drum-bus glue (was 14: +7 dB on every tail, hard odd harmonics) */n.drumSat.oversample='none';/* TRACE LATENCY-02: was 2x = 2.9 ms on every drum hit */n.drumPad=gain(.85);n.busDrum.connect(n.drumGate);n.drumGate.connect(n.drumComp);n.drumComp.connect(n.drumSatIn);n.drumSatIn.connect(n.drumSat);n.drumSat.connect(n.drumPad);n.drumPad.connect(n.master);
-      n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',280,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.echoLP=filter('lowpass',4800,-3.0103);n.echoHP=filter('highpass',140,-3.0103);n.delay.connect(n.echoLP);n.echoLP.connect(n.echoHP);n.echoHP.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);   /* TRACE ECHO-02: each repeat loses some top (4.8 kHz) and bottom (140 Hz), like tape: they darken and thin as they fade (they went round unfiltered) */n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);n.delayFeedback.connect(n.delay);n.sendDelay.connect(n.delay);n.delay.connect(n.delayReturnHPF);n.delayReturnHPF.connect(n.master);
+      n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',280,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.echoLP=filter('lowpass',4800,-3.0103);n.echoHP=filter('highpass',140,-3.0103);n.delay.connect(n.echoLP);n.echoLP.connect(n.echoHP);n.echoHP.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);   /* TRACE ECHO-02: each repeat loses some top (4.8 kHz) and bottom (140 Hz), like tape: they darken and thin as they fade (they went round unfiltered) */n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);/* TRACE ECHO-PP-01: ping-pong. The repeats alternate left / right with the same timing, feedback and tone as before:
+       * a second delay line takes every other hop through its own copy of the repeat chain, so repeat k is still the chain
+       * applied k-1 times. Odd repeats leave from the first line (left), even ones from the second (right). Each side is
+       * summed to mono (x sqrt 2) and panned +-0.5 with the equal-power law: each repeat carries the same energy as before
+       * (near side +2.3 dB, far side -5.3 dB), and summed to mono it is 0.7 dB under the old centred echo (no comb). */
+      {const pp={delay:ctx.createDelay(2),echoLP:filter('lowpass',4800,-3.0103),echoHP:filter('highpass',140,-3.0103),dubDirect:gain(1),dubHP:filter('highpass',120,-3),dubLP:filter('lowpass',2600,-3),dubSat:ctx.createWaveShaper(),dubWet:gain(0),fb:gain(.3),ret:filter('highpass',280,.5)};
+        pp.dubSat.oversample='2x';pp.dubSat.curve=n.dubSat.curve;
+        pp.delay.connect(pp.echoLP);pp.echoLP.connect(pp.echoHP);pp.echoHP.connect(pp.dubDirect);pp.dubDirect.connect(pp.fb);
+        pp.delay.connect(pp.dubHP);pp.dubHP.connect(pp.dubLP);pp.dubLP.connect(pp.dubSat);pp.dubSat.connect(pp.dubWet);pp.dubWet.connect(pp.fb);
+        n.delayFeedback.connect(pp.delay);pp.fb.connect(n.delay);
+        const side=(pan,src)=>{const m=gain(Math.SQRT2);m.channelCount=1;m.channelCountMode='explicit';const pn=ctx.createStereoPanner();pn.pan.value=pan;src.connect(m);m.connect(pn);pn.connect(n.master);return pn;};
+        n.delay.connect(n.delayReturnHPF);n.echoPanL=side(-.5,n.delayReturnHPF);
+        pp.delay.connect(pp.ret);n.echoPanR=side(.5,pp.ret);n.pp=pp;}
+      n.sendDelay.connect(n.delay);
       n.reverb=ctx.createConvolver();n.reverb.buffer=this.raveIR(this.getState().params.fx.size??50);this._irSize=this.getState().params.fx.size??50;n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
       n.trackVerbIn=filter('highpass',320,-3);n.trackVerbIn.connect(n.reverb);
@@ -1651,7 +1664,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
         this.metalBuffer=await oc.startRendering();}catch(e){this.metalBuffer=null;}
       n.qCrush=ctx.createWaveShaper();n.masterGate.connect(n.qCrush);n.qCrush.connect(n.grid);n.grid.connect(n.limiter);   /* TRACE QFX-PUNCH-01: CRUSH STUTTER's bit-crusher; no curve = a plain pass-through */n.limiter.connect(n.safetyClip);n.safetyClip.connect(n.masterVolume);n.masterVolume.connect(n.analyser);n.analyser.connect(n.spectrum);n.spectrum.connect(ctx.destination);
       for(const kind of ['Master','Bass','Drum','FxWet'])n['stem'+kind]=ctx.createMediaStreamDestination();
-      n.masterVolume.connect(n.stemMaster);n.bassStrip.sum.connect(n.stemBass);n.strip2.sum.connect(n.stemBass);n.drumPad.connect(n.stemDrum);n.delayReturnHPF.connect(n.stemFxWet);n.reverb.connect(n.stemFxWet);
+      n.masterVolume.connect(n.stemMaster);n.bassStrip.sum.connect(n.stemBass);n.strip2.sum.connect(n.stemBass);n.drumPad.connect(n.stemDrum);n.echoPanL.connect(n.stemFxWet);n.echoPanR.connect(n.stemFxWet);n.reverb.connect(n.stemFxWet);
       this.updateParams();this.onStatus('Audio ready · '+this.backend);
     }
     async buildProcessors(){
@@ -1837,7 +1850,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       const sz=p.fx.size??50;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
     applySound(){if(!this.ctx||!this.nodes.verbCut)return;const n=this.nodes,f=this.soundFlags(),t=this.ctx.currentTime;
       ramp(n.verbDirect.gain,t,f.mix?0:1,.02);ramp(n.verbCut.gain,t,f.mix?1:0,.02);n.safetyClip.curve=f.mix?n.clipSoft:n.clipHard;n.safetyClip.oversample='none';/* TRACE LATENCY-02: was 2x in MIX mode = 2.9 ms on everything; the limiter keeps peaks under it now */
-      ramp(n.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.dubWet.gain,t,f.dub?1:0,.02);
+      ramp(n.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.dubWet.gain,t,f.dub?1:0,.02);if(n.pp){ramp(n.pp.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.pp.dubWet.gain,t,f.dub?1:0,.02);}
       // TRACE PUNCH-01: drum-bus compressor lets the first 18 ms of each hit through (was 5 ms, which flattened the attack).
       n.drumComp.attack.setValueAtTime(f.mix?.018:.005,t);n.drumComp.ratio.setValueAtTime(f.mix?2:4,t);n.drumComp.threshold.setValueAtTime(f.mix?-8:-15,t);n.limiter.attack.setValueAtTime(f.mix?.006:.002,t);
       this.applyMixer();}
@@ -2105,7 +2118,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       // SPACE at 100 was only ~-11 dB under the dry 303; now up to ~-3 dB, on a curve so the low settings stay gentle.
       let sendD=p.fx.delay*.007,sendR=Math.pow((p.fx.verb||0)/100,1.3)*1.8;const fbx=(p.fx.fb??18)/100;let fb=fbx<=.5?.15+fbx*.85:.575+(fbx-.5)*.55,dt=60/st.bpm*.75;
       for(const v of (this.fxHolds||new Map()).values()){if(v.sendD!=null)sendD=Math.max(sendD,v.sendD);if(v.sendR!=null)sendR=Math.max(sendR,v.sendR);if(v.fb!=null)fb=Math.max(fb,v.fb);if(v.dt!=null)dt=v.dt;}
-      fb=Math.min(fb,.9);const up=fb>n.delayFeedback.gain.value+.01;ramp(n.sendDelay.gain,t,sendD,.02);ramp(n.sendReverb.gain,t,sendR,.02);ramp(n.delayFeedback.gain,t,fb,up?.02:.35);ramp(n.delay.delayTime,t,Math.min(1.9,dt),.03);}
+      fb=Math.min(fb,.9);const up=fb>n.delayFeedback.gain.value+.01;ramp(n.sendDelay.gain,t,sendD,.02);ramp(n.sendReverb.gain,t,sendR,.02);ramp(n.delayFeedback.gain,t,fb,up?.02:.35);ramp(n.delay.delayTime,t,Math.min(1.9,dt),.03);if(n.pp){ramp(n.pp.fb.gain,t,fb,up?.02:.35);ramp(n.pp.delay.delayTime,t,Math.min(1.9,dt),.03);}}
     applyQfx(t=this.ctx?.currentTime){
       if(!this.ctx)return;const n=this.nodes,p=this.getState().params;
       let sendD=null,sendR=null,fb=null,dt=null,hpf=null;

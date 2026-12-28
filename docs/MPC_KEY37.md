@@ -349,3 +349,12 @@ Checked against the code and against renders from the engine itself (the analyse
   A live DC blocker was tried and dropped: after the safety clip it pushed peaks to 1.0; before the limiter it removed only
   ~40% (the limiter and clip make most of the offset).
 - desktop/headless: SAVEDIR=dir writes the files the app saves (recordings), for tests.
+
+## Build 37 — ping-pong echo
+
+- **ECHO-PP-01.** The echo alternates repeats left / right. A second delay line takes every other hop through its own copy
+  of the repeat chain (tape LP/HP, dub path, feedback), so timing, feedback and tone per repeat are unchanged; both lines
+  follow ECHO FDBK, the beat-synced time and the dub switch. Each side is summed to mono (x sqrt 2) and panned +-0.5
+  (equal power): repeats 2-5 measured the same energy as before (near side +2.3 dB, far side -5.3 dB), 0.6-0.7 dB lower
+  summed to mono, no comb filtering. Every track's ECHO at 60: L/R correlation 0.997 → 0.978, side/mid 2-16 kHz
+  −19.3 → −15.5 dB, below 120 Hz still −40 dB (mono). The default groove (small sends) is unchanged within 0.05 dB.
