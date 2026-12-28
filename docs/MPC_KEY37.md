@@ -358,3 +358,9 @@ Checked against the code and against renders from the engine itself (the analyse
   (equal power): repeats 2-5 measured the same energy as before (near side +2.3 dB, far side -5.3 dB), 0.6-0.7 dB lower
   summed to mono, no comb filtering. Every track's ECHO at 60: L/R correlation 0.997 → 0.978, side/mid 2-16 kHz
   −19.3 → −15.5 dB, below 120 Hz still −40 dB (mono). The default groove (small sends) is unchanged within 0.05 dB.
+
+## Build 38 — queued mute/solo visible on the JAM grid
+
+- **MS-PEND-01.** With ON BAR on (the default), a mute / solo tap while playing waits for the next bar line. The JAM grid
+  showed nothing until then, so the tap looked missed and a second tap cancelled it. Queued taps now blink amber on the
+  JAM grid showing what they will become, and the top bar has an "M/S ON BAR" / "M/S NOW" pill (one tap switches).

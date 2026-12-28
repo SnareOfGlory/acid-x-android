@@ -32,6 +32,7 @@ final class JamView extends View {
     private final Paint holdBox = Ui.stroke(0xFFFFB347, Ui.dp(2.2f)), amber = Ui.fill(0xFFFFB347), tick = Ui.fill(0xCCFFFFFF);
     // TRACE FX-BADGE-01: E / S badges on a lane that sends to the echo / reverb (amber over 50)
     private final Paint badgeTxt = Ui.text(0xFF111111, 8f, true);
+    private final Paint pendBox = Ui.stroke(0xFFFFB347, Ui.dp(2.4f));
 
     // layout (px), computed in onSizeChanged
     private float headW, pageH, laneH, top, gap, stepW;
@@ -73,6 +74,15 @@ final class JamView extends View {
         pageTxt.setColor(keyOn ? Ui.ACID : Ui.TEXT2);
         Ui.center(c, jam.optString("key", "KEY OFF"), (kb[0] + kb[2]) / 2f, (kb[1] + kb[3]) / 2f, pageTxt);
         Ui.center(c, "\uD83C\uDFB2", (db[0] + db[2]) / 2f, (db[1] + db[3]) / 2f, pageTxt);
+        // TRACE MS-PEND-01: mute / solo timing, one tap to switch: ON BAR (taps land on the next bar line) or NOW
+        float[] sb = syncBox();
+        if (sb[2] - sb[0] > Ui.dp(40)) {
+            boolean onBar = jam.optBoolean("msSync");
+            fill.setColor(onBar ? Ui.alpha(0xFFFFB347, .22f) : Ui.RAISE);
+            Ui.round(c, sb[0], sb[1], sb[2], sb[3], Ui.dp(7), fill);
+            pageTxt.setColor(onBar ? 0xFFFFB347 : Ui.TEXT2);
+            Ui.center(c, onBar ? "M/S ON BAR" : "M/S NOW", (sb[0] + sb[2]) / 2f, (sb[1] + sb[3]) / 2f, pageTxt);
+        }
         JSONObject lanes = jam.optJSONObject("lanes"), mutes = jam.optJSONObject("mutes"), solos = jam.optJSONObject("solos");
         JSONObject drm = jam.optJSONObject("drm"), models = jam.optJSONObject("models"), hold = jam.optJSONObject("hold");
         for (int li = 0; li < 6; li++) {
@@ -95,8 +105,12 @@ final class JamView extends View {
             // M / S: TRACE MS-EXCL-01: each fills its half of the header's lower part (was 28 x 20 dp)
             float mt = msTop(y0, y1), mb = y1 - Ui.dp(1);
             boolean solo = solos != null && solos.optBoolean(t, false);
-            drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", muted, Ui.RED);
-            drawMs(c, headW / 2f + Ui.dp(1), mt, headW - gap - Ui.dp(1), mb, "S", solo, Ui.YELLOW);
+            // TRACE MS-PEND-01: a tap waiting for the bar line blinks amber and shows what it will become
+            JSONObject pend = jam.optJSONObject("msPend");
+            JSONObject pm = pend == null ? null : pend.optJSONObject("mutes"), ps = pend == null ? null : pend.optJSONObject("solos");
+            boolean mP = pm != null && pm.has(t), sP = ps != null && ps.has(t);
+            drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", mP ? pm.optBoolean(t) : muted, Ui.RED, mP);
+            drawMs(c, headW / 2f + Ui.dp(1), mt, headW - gap - Ui.dp(1), mb, "S", sP ? ps.optBoolean(t) : solo, Ui.YELLOW, sP);
             // TRACE FX-BADGE-01: E / S badges, top right of the header
             JSONObject wetAll = jam.optJSONObject("wet");
             JSONArray wt = wetAll == null ? null : wetAll.optJSONArray(t);
@@ -140,12 +154,15 @@ final class JamView extends View {
         }
     }
 
-    private void drawMs(Canvas c, float l, float t, float r, float b, String s, boolean on, int col) {
-        fill.setColor(on ? col : Ui.RAISE);
+    private void drawMs(Canvas c, float l, float t, float r, float b, String s, boolean on, int col, boolean pending) {
+        boolean blinkOn = pending && (android.os.SystemClock.uptimeMillis() / 220) % 2 == 0;
+        fill.setColor(on ? (pending && !blinkOn ? Ui.alpha(col, .45f) : col) : Ui.RAISE);
         Ui.round(c, l, t, r, b, Ui.dp(5), fill);
-        if (!on) Ui.round(c, l, t, r, b, Ui.dp(5), msBox);
+        if (pending) { pendBox.setColor(blinkOn ? 0xFFFFB347 : Ui.alpha(0xFFFFB347, .45f)); Ui.round(c, l, t, r, b, Ui.dp(5), pendBox); }
+        else if (!on) Ui.round(c, l, t, r, b, Ui.dp(5), msBox);
         ms.setColor(on ? 0xFF111111 : Ui.TEXT2);
         Ui.center(c, s, (l + r) / 2f, (t + b) / 2f, ms);
+        if (pending) postInvalidateDelayed(110);   // keep blinking until the bar line
     }
 
     /** the name of the sample loaded on drum lane t, or "" when it plays its synth sound */
@@ -192,6 +209,7 @@ final class JamView extends View {
     private long badgeTapAt; private int badgeLane = -1;
 
     private float[] keyBox() { float r = getWidth() - Ui.dp(46); return new float[]{r - Ui.dp(96), Ui.dp(2), r, pageH - Ui.dp(2)}; }
+    private float[] syncBox() { float r = keyBox()[0] - Ui.dp(6), l = Math.max(pages() * Ui.dp(70) + Ui.dp(4), r - Ui.dp(92)); return new float[]{l, Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private float[] diceBox() { float r = getWidth() - Ui.dp(2); return new float[]{r - Ui.dp(44), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private static boolean in(float[] b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] + Ui.dp(4); }
     private final Runnable diceLong = this::onDiceLong;
@@ -238,6 +256,7 @@ final class JamView extends View {
         if (y < pageH) {
             if (in(diceBox(), x, y)) { host.action("NATIVE.diceMutate()"); return; }
             if (in(keyBox(), x, y)) { host.local("sheet:scale"); return; }
+            if (in(syncBox(), x, y) && syncBox()[2] - syncBox()[0] > Ui.dp(40)) { host.action("NATIVE.muteSync()"); return; }
             int p = (int) (x / Ui.dp(70)); if (p < pages()) { page = p; invalidate(); } return;
         }
         int li = (int) ((y - top) / laneH);

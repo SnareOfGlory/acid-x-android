@@ -43,6 +43,8 @@
       return {
         bpm: S.bpm, playing: !!r.isPlaying, pattern: S.currentPattern, names: S.patternNames, stepCount: p.stepCount, reso: p.reso || 1,
         tracks: T, lanes: Object.fromEntries(T.map(t => [t, p[t]])), mutes, solos: S.solos || {}, muteSet: S.mutes || {},
+        // TRACE MS-PEND-01: mute / solo taps waiting for the bar line (ON BAR), and whether ON BAR is on
+        msPend: r.pendingMix || { mutes: {}, solos: {} }, msSync: !!(typeof MOM !== 'undefined' && MOM.sync),
         drm: S.params.drm, syn: S.params.syn, syn2: S.params.syn2, fx: S.params.fx, models: G.ACID_DRUM_MODELS, chain: S.chain,
         samples: Object.fromEntries(['kick', 'snare', 'hat', 'clap'].map(t => [t, S.sampleRefs && S.sampleRefs[t] ? String((S.samplesMeta && S.samplesMeta[t] && S.samplesMeta[t].name) || 'SAMPLE') : ''])),
         canUndo: (r.history?.undo?.length || 0) > 1, canRedo: (r.history?.redo?.length || 0) > 0,
