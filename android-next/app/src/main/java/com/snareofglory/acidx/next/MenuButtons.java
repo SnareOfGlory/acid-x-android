@@ -12,7 +12,7 @@ import java.util.List;
 /** Rows of labelled buttons for the menu (title on the left, buttons filling the row). */
 final class MenuButtons extends View {
     static final class Btn {
-        final String label; final Runnable run; boolean active; int color;
+        String label; final Runnable run; boolean active; int color;   // label changes for a tap-again confirm (CLEAR ALL)
         Btn(String label, int color, Runnable run) { this.label = label; this.color = color; this.run = run; }
     }
     static final class Row {

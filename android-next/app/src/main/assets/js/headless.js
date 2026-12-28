@@ -16,19 +16,6 @@
   G.reportError = e => { console.error(e); emit('error', { text: String((e && e.message) || e) }); };
   const val = name => { try { return ev(name); } catch (e) { return undefined; } };
 
-  /* TRACE FX-BADGE-01: [echo, space] each lane sends, 0-100: its own sends, the 303 ECHO / SPACE knobs for both TB lines,
-   * and 100 while a throw is held. The JAM badges and the DRY chip read it. */
-  G.wetLevels = function () {
-    const S = APP.state, T = val('TRACKS') || [], m = (typeof activeMix === 'function' ? activeMix() : S.mixer) || {}, fx = S.params.fx || {}, th = (typeof engine !== 'undefined' && engine.throws) || {}, out = {};
-    for (const t of T) {
-      let e = (m[t] && m[t].echo) || 0, s = (m[t] && m[t].space) || 0;
-      if (t === 'bass' || t === 'acid2') { e = Math.max(e, fx.delay || 0); s = Math.max(s, fx.verb || 0); }
-      if (th[t + ':echo']) e = 100; if (th[t + ':space']) s = 100;
-      out[t] = [Math.round(e), Math.round(s)];
-    }
-    return out;
-  };
-
   G.NATIVE = {
     ready: false,
     __dirty(what) { emit('dirty', { what }); },
@@ -49,8 +36,7 @@
         samples: Object.fromEntries(['kick', 'snare', 'hat', 'clap'].map(t => [t, S.sampleRefs && S.sampleRefs[t] ? String((S.samplesMeta && S.samplesMeta[t] && S.samplesMeta[t].name) || 'SAMPLE') : ''])),
         canUndo: (r.history?.undo?.length || 0) > 1, canRedo: (r.history?.redo?.length || 0) > 0,
         hold: r.lockTarget ? { t: r.lockTarget.track, idx: r.lockTarget.idx } : null,   // TRACE PLOCK-02: the step whose knobs are showing
-        key: scaleLabel(), keyOn: !!(S.params.scale.lock && S.params.scale.mode !== 'chromatic'),   // TRACE SCALE-DICE-01: the key + dice pill
-        wet: wetLevels()   // TRACE FX-BADGE-01: [echo, space] per lane, 0-100 (a held throw counts as 100)
+        key: scaleLabel(), keyOn: !!(S.params.scale.lock && S.params.scale.mode !== 'chromatic')   // TRACE SCALE-DICE-01: the key + dice pill
       };
     },
     /* the step that is sounding now (the page's own UI queue, consumed against the audio clock) */
@@ -109,13 +95,6 @@
       if (r.lockTarget) { selectStepForEdit(t, idx); toast('STEP ' + (idx + 1) + ' · TURN A KNOB TO LOCK IT TO THIS STEP', 2400); }
     },
     knobDone() { commit(false); },
-    /* the menu's sound knobs (send FX + the rave chain + master) */
-    fxKnobs() {
-      const f = APP.state.params.fx, D = { delay: 0, verb: 0, rave: 35, fb: 50, size: 50, glue: 35, vol: 70 };
-      // TRACE FX-LABEL-01: the labels say what each knob reaches (ECHO / SPACE / RAVE: the 303 and TB 2; GLUE and MASTER: the whole mix)
-      return [['delay', '303 ECHO'], ['verb', '303 SPACE'], ['rave', '303 RAVE'], ['fb', 'ECHO FDBK'], ['size', 'SPACE SIZE'], ['glue', 'MIX GLUE'], ['vol', 'MASTER']]
-        .map(([k, l]) => ({ key: k, label: l, min: 0, max: 100, def: D[k], value: f[k] ?? D[k], text: String(Math.round(f[k] ?? D[k])) }));
-    },
     setFx(k, v) { APP.state.params.fx[k] = Math.round(Math.max(0, Math.min(100, v))); if (engine.ctx) engine.updateParams(); },
     waves() { return { syn: APP.state.params.syn.wave, syn2: APP.state.params.syn2.wave }; },
     setWave(cat, w) { APP.state.params[cat].wave = w === 'square' ? 'square' : 'sawtooth'; if (engine.ctx) engine.updateParams(); commit(false); },

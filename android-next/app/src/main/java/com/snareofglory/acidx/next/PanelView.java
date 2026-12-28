@@ -645,7 +645,7 @@ final class PanelView extends View {
             double min = it.optDouble("min", 0), max = it.optDouble("max", 100);
             boolean mixcell = "mixcell".equals(it.optString("style"));
             if (mixcell && !t.moved) return;
-            float span = "fader".equals(t.type) && !mixcell ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp(170);
+            float span = "fader".equals(t.type) && !mixcell ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp((float) it.optDouble("span", 170));   // TRACE DJM-EQ-01: a knob may set its own drag length (EQ: 110 dp, so a KILL is a short flick)
             double v = Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
             if (v != t.lastV) { t.lastV = v; live.put(t.key, v); fire(it.optString("set").replace("{v}", num(v))); invalidate(); }
         } else if ("wave".equals(t.type) && t.mark >= 0) {

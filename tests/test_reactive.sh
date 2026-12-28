@@ -26,8 +26,8 @@ SEED=12345 REACTIVE_TRACE="$work/trace.csv" "$headless" "$work/js" "$work/on.wav
 cmp "$work/off.wav" "$work/on.wav"
 
 # Exercise both acid voices, all drums, live mute changes and FX changes.
-configuration='(()=>{const S=APP.state,p=S.patterns[0];for(const t of ["bass","acid2","kick","snare","hat","clap"]){S.mutes[t]=false;S.solos[t]=false;for(let i=0;i<p.stepCount;i++){const s=p[t][i];s.on=t==="kick"?i%4===0:t==="snare"?i%4===2:t==="clap"?i%8===4:t==="hat"?i%2===1:t==="bass"?i%4!==3:i%4!==0;s.rest=false;}}S.params.fx.delay=35;S.params.fx.verb=30;S.params.fx.rave=65;commit(false);return NATIVE.jam().mutes})()'
-actions='3:NATIVE.mute("kick")|5:NATIVE.mute("kick")|7:NATIVE.setFx("delay",65)|9:NATIVE.setFx("rave",35)'
+configuration='(()=>{const S=APP.state,p=S.patterns[0];for(const t of ["bass","acid2","kick","snare","hat","clap"]){S.mutes[t]=false;S.solos[t]=false;for(let i=0;i<p.stepCount;i++){const s=p[t][i];s.on=t==="kick"?i%4===0:t==="snare"?i%4===2:t==="clap"?i%8===4:t==="hat"?i%2===1:t==="bass"?i%4!==3:i%4!==0;s.rest=false;}}bfxSet(b=>{b.echo.on=true;b.echo.to="master";b.echo.depth=35;b.space.on=true;b.space.to="master";b.space.depth=30;b.rave.depth=65;},false);commit(false);return NATIVE.jam().mutes})()'
+actions='3:NATIVE.mute("kick")|5:NATIVE.mute("kick")|7:(NATIVE.bfxSel("echo"),NATIVE.bfxDepth(65))|9:(NATIVE.bfxSel("rave"),NATIVE.bfxDepth(35))'
 SEED=12345 EXPRS="$configuration" AT="$actions" "$headless" "$work/js" "$work/dense-off.wav" 12
 SEED=12345 EXPRS="$configuration" AT="$actions" REACTIVE_TRACE="$work/dense-trace.csv" "$headless" "$work/js" "$work/dense-on.wav" 12
 cmp "$work/dense-off.wav" "$work/dense-on.wav"

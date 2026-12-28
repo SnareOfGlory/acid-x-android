@@ -364,3 +364,35 @@ Checked against the code and against renders from the engine itself (the analyse
 - **MS-PEND-01.** With ON BAR on (the default), a mute / solo tap while playing waits for the next bar line. The JAM grid
   showed nothing until then, so the tap looked missed and a second tap cancelled it. Queued taps now blink amber on the
   JAM grid showing what they will become, and the top bar has an "M/S ON BAR" / "M/S NOW" pill (one tap switches).
+
+## Build 39 — DJM-style MIXER, one BEAT FX unit, CLEAR ALL, fewer tabs
+
+- **BEAT-FX-01.** One master effect unit, like the DJM-2000's BEAT FX, replaces every per-channel ECHO / SPACE knob (MIX,
+  TB, the E / S badges and their double-tap, the DRY chip) and the SOUND & PROJECT knobs (303 ECHO / SPACE / RAVE, ECHO FDBK,
+  SPACE SIZE, MIX GLUE). State `bfx = {sel, echo|space|rave|glue: {to, beat, depth, on}}` (top level, not in params, so
+  loops / sections / clips never swap it). Each effect keeps its own channel, BEAT, DEPTH and ON, so several can run.
+  ECHO: time = BEAT (1/4, 1/2, 3/4, 1, 2 beats, measured exact at 120 BPM), feedback .35-.65 with DEPTH, send as before
+  (.7 x DEPTH). SPACE: send .9 x DEPTH, BEAT = reverb length (IR size 15 / 35 / 50 / 70 / 95; 1/4 vs 2 = 14 dB less tail).
+  RAVE: the 303 and TB 2 each have their own RAVE chain amount now (it was one knob for both); on a drum it adds DEPTH to
+  DRIVE with a curve up to 3x harder (kick 2-8 kHz +7.4 dB at 100; snare / clap / hat level-matched). ALL (MASTER): every
+  channel (RAVE: the 303s full, the drums half). GLUE: the master compressor, always the whole mix. Turning ECHO / SPACE
+  off lets the tail ring out. Throws (XY, HP WASHOUT, held lane knobs) still go to 100 and return to the unit's value.
+  Old projects move in once (no `bfx` in the file): the busiest send picks the channel (3+ channels = ALL), its amount the
+  DEPTH, ON; RAVE / GLUE / SIZE carry over; the old sends are zeroed. New songs start with ECHO and SPACE off, RAVE 35 on
+  the 303, GLUE 35 (the default groove renders within 1 LSB of build 38 with its 303 echo / space at 0).
+  MIDI: the minilogue xd DELAY / REVERB knobs drive BEAT FX ECHO / SPACE DEPTH (all the way down = off).
+- **DJM-MIX-01 / DJM-EQ-01.** MIXER (was MIX): one strip per instrument: its sound (tap = full-size picker: drum types by
+  group, USE A SAMPLE / CLEAR SAMPLE; 303 / TB 2 wave and filter type), HI / MID / LOW (−26 to +6 dB; all the way left =
+  KILL, −48 dB; a 110 dp drag), COLOR (left = low-pass, right = high-pass: the channel filter), the fader, M and S (a
+  row each, full strip width, press-down), FX (send this channel to the BEAT FX). MASTER fader, ON BAR / NOW, ALL. The EQ
+  is three biquads after TONE (low shelf 220 Hz, peak 1.1 kHz Q .9, high shelf 3.6 kHz), transparent when flat. Measured
+  KILL: kick lows −42 dB, hat highs −38 dB, snare mids −29 dB. Pan, tone, drive, decay and pitch stay on the JAM knobs.
+- **PERFORM-01.** Tabs: JAM · TB · MIXER · PERFORM · XY · VOX. PERFORM = the pads (drums / 303 / TB 2 / vox, REC, REPEAT)
+  and the FX pads (punch-in FX, MOVES) on one screen. LOOPS (moments + director) is gone from the phone, the moments row and
+  director row left TB too, and the director stays off.
+- **CLEAR-ALL-01.** The whole song back to a fresh start (patterns, sounds, mix, EQ, BEAT FX, song, moments, kick bank);
+  the MIDI map and the stored samples / vocals stay; the transport keeps running; UNDO brings it all back (tested
+  byte-for-byte). JAM row: CLEAR ALL (hold). SOUND & PROJECT: CLEAR ALL (tap, then TAP AGAIN within 3 s).
+- Undo / redo now re-apply the mixer and BEAT FX to the audio (the phone's refreshUI is a stub, so they didn't before).
+- Web: the FX module is BEAT FX + MASTER (the same unit: effect, TO, BEAT / LENGTH, DEPTH, ON); per-channel ECHO / SPACE
+  knobs, the ECHO / SPACE console pages and the TB ECHO knob are gone; DRY ALL is FX OFF.

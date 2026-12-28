@@ -318,9 +318,8 @@
     items.push(B([10, 0, 1.4, 1], 'BACK', 'tempBack()', { style: 'chip', dim: !TEMP.snap, blink: TEMP.pending, sub: TEMP.pending ? 'next bar' : '' }));
     const ln = APP.runtime.editStep.track, lnMo = hasMotion(ln);   // TRACE MOTION-03: CLEAR is per lane (the selected one); hold = every lane
     items.push(B([6.5, 0, 2.1, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
-    // TRACE FX-BADGE-01: one tap takes every echo and space to 0 (DRY ALL); lit while any lane is wet, amber when one is over 50
-    { const w = wetLevels(), vals = Object.values(w), nWet = vals.filter(v => v[0] > 0 || v[1] > 0).length, hot = vals.some(v => v[0] > 50 || v[1] > 50);
-      items.push(B([11.4, 0, 1.6, 1], 'DRY', 'NATIVE.dryAll()', { style: 'chip', on: nWet > 0, hue: hot ? '#ffb347' : ACID, sub: nWet ? nWet + ' WET' : 'all dry', fast: true })); }
+    // TRACE CLEAR-ALL-01 (build 39): hold = the whole song back to a fresh start (UNDO brings it back). The DRY chip is gone with the per-lane sends.
+    items.push(B([11.4, 0, 1.6, 1], 'CLEAR ALL', '', { style: 'chip', hue: RED, sub: 'hold', hold: 'NATIVE.clearAll()' }));
     return { cols: 13, rows: [0], items };
   }
   function enh() {

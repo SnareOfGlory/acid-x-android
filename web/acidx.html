@@ -1711,7 +1711,7 @@ body.ui-x #note-editor.ned-pop .ctx-panel .btn{border-radius:9px;}
 <canvas aria-label="Output waveform" class="scope" id="oscilloscope"></canvas><canvas aria-label="Output spectrum" class="scope" id="spectrum-canvas"></canvas>
 <section class="module mod-acid" data-tool-group="sound" id="mod-303"><div class="module-header"><span>303 BASS + LFO</span><div class="row-inline"><button class="btn mini" id="btn-wave">SAW</button><button class="btn mini" id="btn-filter-type">LP</button><button class="btn mini" id="btn-unison-toggle">UNI</button></div></div><div class="module-body"><div class="fader-row" id="syn-faders"></div></div></section>
 <section class="module mod-drum" data-tool-group="sound" id="mod-808"><div class="module-header"><span>808 / SAMPLER</span><button class="btn mini" id="btn-sample-bin">SAMPLES</button></div><div class="module-body"><div class="fader-row" id="drum-faders"></div><p class="small-note">These controls edit the original drum kit. The build/drop bank stores separate kick patches.</p></div></section>
-<section class="module" data-tool-group="sound" id="mod-fx"><div class="module-header"><span>SEND FX + GENERATOR</span><button class="btn btn-magic mini" id="btn-mutate" title="Shift-click to change mutation genre">MUTATE</button></div><div class="module-body"><div class="fader-row" id="fx-faders"></div><div class="row-inline" style="margin-bottom:8px"><span class="small-note">GENRE</span><select aria-label="Mutation genre" id="mutate-genre"></select><span class="small-note" id="store-status">idle</span></div><div class="preset-grid" id="preset-list"></div></div></section>
+<section class="module" data-tool-group="sound" id="mod-fx"><div class="module-header"><span>BEAT FX + MASTER</span><button class="btn btn-magic mini" id="btn-mutate" title="Shift-click to change mutation genre">MUTATE</button></div><div class="module-body"><div class="fader-row" id="fx-faders"></div><div class="row-inline" style="margin-bottom:8px"><span class="small-note">GENRE</span><select aria-label="Mutation genre" id="mutate-genre"></select><span class="small-note" id="store-status">idle</span></div><div class="preset-grid" id="preset-list"></div></div></section>
 <section class="module" data-tool-group="samples" hidden="" id="mod-sample-bin"><div class="module-header"><span>SAMPLE BIN</span><div class="row-inline"><button class="btn mini" id="btn-sample-stop">STOP</button><button class="btn mini" id="btn-sample-add">ADD</button></div></div><div class="module-body"><div class="small-note" id="sample-bin-status">empty</div><div class="sample-bin" id="sample-bin-list"></div><p class="small-note">Preview, then assign to a drum lane. Uploaded audio is included in project exports.</p></div></section>
 <section class="module mod-export" data-tool-group="project" id="mod-export"><div class="module-header"><span>PROJECT / STEMS</span><span class="small-note" id="export-status">idle</span></div><div class="module-body"><div class="row-inline"><button class="btn good" id="btn-json-export">SAVE PROJECT</button><button class="btn" id="btn-json-import">LOAD PROJECT</button></div><div class="row-inline" style="margin-top:9px"><button class="btn rec mini" id="btn-rec2">REC / STOP</button><button class="btn mini" disabled="" id="btn-dl-master">MASTER</button><button class="btn mini" disabled="" id="btn-dl-bass">BASS</button><button class="btn mini" disabled="" id="btn-dl-drum">DRUMS</button><button class="btn mini" disabled="" id="btn-dl-fx">FX</button></div><p class="small-note" style="margin-top:8px">Master includes Beat Grid. Stems are pre-master, so master effects are not baked into individual stems.</p><div class="row-inline" style="margin-top:9px"><button class="btn mini" id="btn-undo">UNDO</button><button class="btn mini" id="btn-redo">REDO</button><button class="btn mini warn" id="btn-wipe">CLEAR BANK</button></div><p class="small-note">Audio processor: <span id="grid-backend">not started</span></p></div><button class="btn" id="btn-save" title="Save locally">SAVE IN BROWSER</button><button class="btn rec" id="btn-rec" title="Record master and stems">REC</button></section>
 <section class="module mod-acid collapsed" data-tool-group="sound" id="mod-scale"><div class="module-header"><span>SCALE LOCK</span><button class="btn mini" id="btn-scale-lock">OFF</button></div><div class="module-body"><div class="row-inline"><label>ROOT <select id="scale-root"></select></label><label>MODE <select id="scale-mode"></select></label></div><p class="small-note" style="margin-top:7px">Constrains note entry, piano roll and mutation.</p></div></section>
@@ -2323,7 +2323,16 @@ globalThis.acidSCHit=function(X){
   // TRACE MIXER-03: one validator for the jam mix and per-section mixes.
   function cleanMixer(M){M=object(M)?M:{};const defPan={hat:20,clap:-15},out={};for(const t of TRACKS){const m=object(M[t])?M[t]:{};
     out[t]={level:integer(m.level,0,100,80),pan:integer(m.pan,-100,100,defPan[t]??0),echo:integer(m.echo,0,100,0),space:integer(m.space,0,100,0),
-      tone:integer(m.tone,-100,100,0),drive:integer(m.drive,0,100,0),filter:integer(m.filter,-100,100,0),decay:integer(m.decay,-100,100,0),pitch:integer(m.pitch,-12,12,0)};}return out;}
+      tone:integer(m.tone,-100,100,0),drive:integer(m.drive,0,100,0),filter:integer(m.filter,-100,100,0),decay:integer(m.decay,-100,100,0),pitch:integer(m.pitch,-12,12,0),
+      hi:integer(m.hi,-26,6,0),mid:integer(m.mid,-26,6,0),lo:integer(m.lo,-26,6,0)};}return out;}   /* TRACE DJM-EQ-01 (build 39): HI / MID / LOW in dB, -26 = KILL */
+  /* TRACE BEAT-FX-01 (build 39): one master effect unit, like the DJM's BEAT FX. Each effect keeps its own channel (TO), BEAT,
+   * DEPTH and ON, so ECHO on the 303 and GLUE on the mix can run together. It replaces every per-channel ECHO / SPACE knob,
+   * the 303 ECHO / SPACE / RAVE knobs and MIX GLUE. GLUE always works on the whole mix. */
+  const BFX_TO=['bass','acid2','kick','snare','hat','clap','master'],BFX_BEATS=['1/4','1/2','3/4','1','2'],BFX_KINDS=['echo','space','rave','glue'];
+  const BFX_DEF={sel:'echo',echo:{to:'bass',beat:'3/4',depth:40,on:false},space:{to:'master',beat:'1',depth:30,on:false},rave:{to:'bass',beat:'1',depth:35,on:true},glue:{to:'master',beat:'1',depth:35,on:true}};
+  function cleanBfx(raw){const r=object(raw)?raw:{},d=clone(BFX_DEF);d.sel=BFX_KINDS.includes(r.sel)?r.sel:'echo';
+    for(const k of BFX_KINDS){const x=object(r[k])?r[k]:{};d[k]={to:k==='glue'?'master':BFX_TO.includes(x.to)?x.to:d[k].to,beat:BFX_BEATS.includes(x.beat)?x.beat:d[k].beat,depth:integer(x.depth,0,100,d[k].depth),on:typeof x.on==='boolean'?x.on:d[k].on};}
+    return d;}
   function packStep(s){const m=migrateStep(s),d=createEmptyStep(),o={};for(const k of Object.keys(m)){if(k==='l'){if(Object.keys(m.l).length)o.l=m.l;}else if(m[k]!==d[k])o[k]=m[k];}return Object.keys(o).length?o:0;}
   function unpackStep(v){return migrateStep(object(v)?v:{});}
   function migratePattern(raw){
@@ -2454,7 +2463,7 @@ globalThis.acidSCHit=function(X){
   function defaultState(){return {
     v:3,bpm:140,currentPattern:0,chain:[0],chainIndex:0,lastPresetName:'Techno Rumble',lastPresetType:'techno',patterns:Array.from({length:8},()=>createEmptyPattern()),params:clone(DEFAULT_PARAMS),
     samplesMeta:{kick:null,snare:null,hat:null,clap:null},sampleRefs:{kick:null,snare:null,hat:null,clap:null},mutes:Object.fromEntries(TRACKS.map(t=>[t,false])),solos:Object.fromEntries(TRACKS.map(t=>[t,false])),patternNames:Array(8).fill(''),
-    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,v:2,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({})
+    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,v:2,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({}),bfx:clone(BFX_DEF)
   };}
   function cleanClip(raw){
     if(!object(raw)||!Array.isArray(raw.patterns)||!raw.patterns.length)return null;
@@ -2564,10 +2573,23 @@ globalThis.acidSCHit=function(X){
         for(const t of ['kick','snare','hat','clap']){if(mx[t])mx[t].space=clamp(Math.round((mx[t].space||0)+vb*.7),0,100);}};
       mv(d.mixer);for(const m of d.moments||[])mv(m?.mixer);for(const s of d.song?.sections||[])mv(s?.mix);
       fx.delay=0;fx.verb=0;api.fxMigrated=true;}}
+    /* TRACE BEAT-FX-01: a project from before the BEAT FX unit: its ECHO / SPACE sends and its 303 ECHO / SPACE / RAVE and MIX GLUE
+     * become the unit's settings, once (a project that has bfx is left alone). The busiest send picks the channel (3 or more
+     * channels sending = MASTER) and its amount the DEPTH; then the old sends are zeroed, since nothing reads them now. */
+    if(object(raw.bfx))d.bfx=cleanBfx(raw.bfx);
+    else{const fx=d.params.fx,b=clone(BFX_DEF),TB=t=>t==='bass'||t==='acid2';
+      const pick=(kind,extra)=>{const v=TRACKS.map(t=>[t,Math.max(d.mixer[t]?.[kind]||0,extra(t))]).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]);return v.length?{to:v.length>=3?'master':v[0][0],depth:Math.round(v[0][1]),on:true}:null;};
+      const e=pick('echo',t=>TB(t)?fx.delay||0:0),sp=pick('space',t=>TB(t)?fx.verb||0:0);if(e)Object.assign(b.echo,e);if(sp)Object.assign(b.space,sp);
+      const sz=finite(fx.size,50),SZ=[15,35,50,70,95];b.space.beat=BFX_BEATS[SZ.reduce((bi,x,i)=>Math.abs(x-sz)<Math.abs(SZ[bi]-sz)?i:bi,0)];
+      for(const k of ['rave','glue']){const v=Math.round(finite(fx[k],35));b[k].on=v>0;if(v>0)b[k].depth=v;}
+      d.bfx=b;const zero=mx=>{if(!object(mx))return;for(const t of TRACKS)if(mx[t]){mx[t].echo=0;mx[t].space=0;}};
+      zero(d.mixer);for(const m of d.moments||[])zero(m?.mixer);for(const x of d.song?.sections||[])zero(x?.mix);
+      for(const x of [d.xfade?.a,d.xfade?.b]){if(!x)continue;zero(x.mixer);if(x.fx){x.fx.delay=0;x.fx.verb=0;}}
+      fx.delay=0;fx.verb=0;}
     return d;
   }
   function seededRandom(seed){let n=seed|0;return ()=>{n|=0;n=n+0x6D2B79F5|0;let t=Math.imul(n^n>>>15,1|n);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
-  const api={NS,loopFill,TRACK_CONFIG,TRACKS,clamp,finite,integer,clone,uid,object,safeText,CONDITIONS,SCALE_INTERVALS,SCALES,createEmptyStep,createEmptyPattern,migrateStep,migratePattern,patStepCount,patternTicks,clonePattern,evalCondition,snapToScale,euclidean,noteName,DEFAULT_PARAMS,cleanParams,KICK_PRESETS,ARCS,PHASES,PHASE_LABELS,GUIDANCE,GENRE_NOTES,newSection,newSong,defaultState,cleanClip,clipTicks,resolveClip,totalBars,songPosition,resolveSongLane,placeClip,resizeSection,validateState,seededRandom,packStep,unpackStep,ENH_FEELS,STAB_SHAPES};
+  const api={BFX_TO,BFX_BEATS,BFX_KINDS,BFX_DEF,cleanBfx,NS,loopFill,TRACK_CONFIG,TRACKS,clamp,finite,integer,clone,uid,object,safeText,CONDITIONS,SCALE_INTERVALS,SCALES,createEmptyStep,createEmptyPattern,migrateStep,migratePattern,patStepCount,patternTicks,clonePattern,evalCondition,snapToScale,euclidean,noteName,DEFAULT_PARAMS,cleanParams,KICK_PRESETS,ARCS,PHASES,PHASE_LABELS,GUIDANCE,GENRE_NOTES,newSection,newSong,defaultState,cleanClip,clipTicks,resolveClip,totalBars,songPosition,resolveSongLane,placeClip,resizeSection,validateState,seededRandom,packStep,unpackStep,ENH_FEELS,STAB_SHAPES};
   if(typeof module==='object'&&module.exports)module.exports=api;root.AcidCore=api;
 })(globalThis);
 
@@ -3293,6 +3315,14 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
   function ramp(param,time,value,tau=.012){if(param)param.setTargetAtTime(value,time,Math.max(.001,tau));}
   function hold(param,time){if(typeof param.cancelAndHoldAtTime==='function')param.cancelAndHoldAtTime(time);else{const v=param.value;param.cancelScheduledValues(time);param.setValueAtTime(v,time);}}
   function env(param,time,peak,end,attack=.002){param.setValueAtTime(EPS,time);param.linearRampToValueAtTime(positive(peak),time+attack);param.exponentialRampToValueAtTime(EPS,Math.max(time+attack+.001,end));}
+  // TRACE BEAT-FX-01: what the BEAT FX unit gives each channel. ECHO / SPACE: the send (0-100); RAVE: the 303 lines get it in their
+  // RAVE chain, a drum gets it added to its DRIVE (MASTER: the 303s full, the drums half); GLUE: the master compressor.
+  const BFX_MULT={'1/4':.25,'1/2':.5,'3/4':.75,'1':1,'2':2},BFX_SIZE={'1/4':15,'1/2':35,'3/4':50,'1':70,'2':95};
+  function bfxNow(){const b=typeof APP!=='undefined'?APP.state?.bfx:null;return b&&b.echo?b:(bfxNow.def??=globalThis.AcidCore.cleanBfx(null));}
+  function bfxSend(track,kind){const b=bfxNow()[kind];return b&&b.on&&(b.to===track||b.to==='master')?b.depth:0;}
+  function bfxRave(track){const b=bfxNow().rave;if(!b.on)return 0;if(b.to===track)return b.depth;return b.to==='master'?(track==='bass'||track==='acid2'?b.depth:b.depth*.5):0;}
+  function bfxGlue(){const b=bfxNow().glue;return b.on?b.depth:0;}
+  globalThis.bfxNow=bfxNow;globalThis.bfxSend=bfxSend;globalThis.bfxRave=bfxRave;globalThis.bfxGlue=bfxGlue;globalThis.BFX_MULT=BFX_MULT;globalThis.BFX_SIZE=BFX_SIZE;
   class AcidAudioEngine {
     constructor(getState,onStatus,onGrid){this.getState=getState;this.onStatus=onStatus;this.onGrid=onGrid;this.ctx=null;this.nodes={};this.ready=null;this.assets=new Map();this.sources=new Set();this.noiseBuf=null;this.lastVoice=null;this.lastFreq=null;this.previousSlide=false;this.chokes={};this.deck={source:null,buffer:null,assetId:null,isPlaying:false,offset:0,anchor:0,speed:1};this.preview=null;this.backend='not started';this.macro=null;this.qfxSlots=new Map();this.rec=null;this.recorded={};this.disposed=false;}
     async ensure(){
@@ -3333,12 +3363,14 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       const sr_=ctx.sampleRate,dly=()=>{const d=ctx.createDelay(.02);d.delayTime.value=128/sr_;return d;};
       const mkStrip=(dest,key)=>{const s={filt:filter('lowpass',20000,.75),filtOn:false,input:gain(1),low:filter('lowshelf',200),high:filter('highshelf',2500),dry:gain(1),shaper:ctx.createWaveShaper(),wet:gain(0),sum:gain(1),comp:gain(1),pan:ctx.createStereoPanner?ctx.createStereoPanner():null,
           dd:dly(),dryD:gain(0),pre:gain(1/STRIP_DRIVE_RANGE)};
-        s.low.gain.value=0;s.high.gain.value=0;s.shaper.oversample='2x';s.input.connect(s.low);s.low.connect(s.high);s.high.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
+        s.low.gain.value=0;s.high.gain.value=0;s.shaper.oversample='2x';s.input.connect(s.low);s.low.connect(s.high);
+        /* TRACE DJM-EQ-01: HI / MID / LOW after TONE (flat = the biquads pass the sound unchanged; -26 on a knob = KILL, -48 dB) */
+        s.eqL=filter('lowshelf',220);s.eqM=filter('peaking',1100,.9);s.eqH=filter('highshelf',3600);for(const f of [s.eqL,s.eqM,s.eqH])f.gain.value=0;s.high.connect(s.eqL);s.eqL.connect(s.eqM);s.eqM.connect(s.eqH);s.eqH.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
         s.dd.connect(s.dryD);s.dryD.connect(s.sum);s.pre.connect(s.shaper);
         if(key==='kick'){const XO=70,xl=[filter('lowpass',XO,-3.0103),filter('lowpass',XO,-3.0103)],xh=[filter('highpass',XO,-3.0103),filter('highpass',XO,-3.0103)];s.subD=dly();s.subG=gain(0);
           s.post=filter('lowpass',9000,-3.0103);s.shaper.disconnect();s.shaper.connect(s.post);s.post.connect(s.wet);s.kDrive={k:.1,mMax:.65};   // the driven edge rounded off at 9 kHz; a harder curve, and 35% of the clean body always under it (the click survives)
-          xl[0].connect(xl[1]);xl[1].connect(s.subD);s.subD.connect(s.subG);s.subG.connect(s.sum);xh[0].connect(xh[1]);xh[1].connect(s.dd);xh[1].connect(s.pre);s.driveIn=[[s.high,xh[0]],[s.high,xl[0]]];}
-        else s.driveIn=[[s.high,s.dd],[s.high,s.pre]];
+          xl[0].connect(xl[1]);xl[1].connect(s.subD);s.subD.connect(s.subG);s.subG.connect(s.sum);xh[0].connect(xh[1]);xh[1].connect(s.dd);xh[1].connect(s.pre);s.driveIn=[[s.eqH,xh[0]],[s.eqH,xl[0]]];}
+        else s.driveIn=[[s.eqH,s.dd],[s.eqH,s.pre]];
         if(s.pan){s.comp.gain.value=Math.SQRT2;s.comp.channelCount=1;s.comp.channelCountMode='explicit';s.comp.channelInterpretation='speakers';s.sum.connect(s.comp);s.comp.connect(s.pan);s.pan.connect(dest);}else s.sum.connect(dest);return s;};
       n.strips={};for(const t of ['kick','snare','hat','clap'])n.strips[t]=mkStrip(n.busDrum,t);
       n.bassStrip=mkStrip(n.master);n.bassDuck.connect(n.bassStrip.input);n.strip2=mkStrip(n.master);n.duck2.connect(n.strip2.input);
@@ -3358,7 +3390,7 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
         n.delay.connect(n.delayReturnHPF);n.echoPanL=side(-.5,n.delayReturnHPF);
         pp.delay.connect(pp.ret);n.echoPanR=side(.5,pp.ret);n.pp=pp;}
       n.sendDelay.connect(n.delay);
-      n.reverb=ctx.createConvolver();n.reverb.buffer=this.raveIR(this.getState().params.fx.size??50);this._irSize=this.getState().params.fx.size??50;n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
+      n.reverb=ctx.createConvolver();{const sz=BFX_SIZE[bfxNow().space.beat]??50;n.reverb.buffer=this.raveIR(sz);this._irSize=sz;}n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
       n.trackVerbIn=filter('highpass',320,-3);n.trackVerbIn.connect(n.reverb);
       for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.sum.connect(s.echo);s.sum.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);}
@@ -3509,6 +3541,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     }
     getNoiseBuffer(){if(this.noiseBuf)return this.noiseBuf;const ctx=this.ctx,b=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),a=b.getChannelData(0),rng=C.seededRandom(7319);for(let i=0;i<a.length;i++)a[i]=rng()*2-1;this.noiseBuf=b;return b;}
     generateImpulseResponse(seconds){const ctx=this.ctx,len=Math.floor(ctx.sampleRate*seconds),buf=ctx.createBuffer(2,len,ctx.sampleRate),rng=C.seededRandom(87912);for(let c=0;c<2;c++){const a=buf.getChannelData(c);for(let i=Math.floor(ctx.sampleRate*.003);i<len;i++)a[i]=(rng()*2-1)*Math.pow(1-i/len,3.5)*.6;}return buf;}
+    applyBfx(){if(!this.ctx)return;this.applyMixer();this.updateParams();}   // TRACE BEAT-FX-01: sends, drum RAVE (applyMixer); echo, 303 RAVE, GLUE, size (updateParams)
     updateParams(time){if(!this.ctx||!this.nodes.masterVolume)return;const t=time??this.ctx.currentTime,p=this.getState().params,n=this.nodes;
       ramp(n.masterVolume.gain,t,p.fx.vol/100,.02);this.resolveFx(t);
       this.applyRave(t,p);const wet=(p.syn.crush||0)/100;ramp(n.crushWet.gain,t,wet,.02);ramp(n.crushDry.gain,t,1-wet,.02);if(n.crushNode){if(n.crushOn===undefined)n.crushOn=true;const want=wet>0;if(want&&!n.crushOn){try{n.chorusMix.connect(n.crushNode);}catch{}n.crushOn=true;}else if(!want&&n.crushOn){clearTimeout(this.crushT);this.crushT=setTimeout(()=>{if((this.getState().params.syn.crush||0)>0||!n.crushOn)return;try{n.chorusMix.disconnect(n.crushNode);}catch{}n.crushOn=false;},120);}}if(n.crushNode?.parameters)n.crushNode.parameters.get('bits').setValueAtTime(Math.max(2,16-wet*14),t);
@@ -3568,17 +3601,18 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       for(let ch=0;ch<2;ch++){const a=buf.getChannelData(ch),rng=C.seededRandom(87912+ch*7919);let y=0;
         for(let i=pre;i<len;i++){const u=(i-pre)/(len-pre),fc=9000*Math.pow(1200/9000,u),c=1-Math.exp(-2*Math.PI*fc/sr);y+=c*((rng()*2-1)-y);a[i]=y*Math.exp(-6.9*u);}}
       return buf;}
-    applyRave(t,p){const n=this.nodes;if(!n.dist)return;const v=p.fx.rave??0;
+    applyRave(t,p){const n=this.nodes;if(!n.dist)return;
       // TRACE RAVE-02: RAVE was barely audible (0 to 100 moved the 303's tone and level under 2 dB: a saw that is already driven
       // hardly changes in a plain tanh) and its curve covered only +-1. Now the 1 kHz squelch is pushed into the shaper (+9 dB at
       // 100, taken back out after it, so the tone stays and the dirt grows there), the curve covers +-4 and gets much harder
       // above 40 (RAVE 35, the default, is about as before), and the fizz is rounded off at 9 kHz.
-      if(this._raveV!==v){this._raveV=v;const c=v>0?this.raveCurve(v):null,on=v>0,E=9*v/100,R=RAVE_RANGE;n.dist.curve=c;if(n.dist2)n.dist2.curve=c;
-        for(const[i,e,d,l]of[[n.raveIn,n.raveEmph,n.raveDe,n.raveLP],[n.raveIn2,n.raveEmph2,n.raveDe2,n.raveLP2]]){if(!i)continue;
-          i.gain.setValueAtTime(on?1/R:1,t);e.gain.setValueAtTime(on?E:0,t);d.gain.setValueAtTime(on?-E:0,t);l.frequency.setValueAtTime(on?9000:this.ctx.sampleRate/2,t);}}
-      const gl=p.fx.glue??0;if(n.glue){ramp(n.glue.threshold,t,-1-gl*.16,.05);ramp(n.glue.ratio,t,2.5,.05);ramp(n.glue.knee,t,6,.05);ramp(n.glue.attack,t,.012,.05);ramp(n.glue.release,t,.2,.05);}
+      // TRACE BEAT-FX-01: the 303 and TB 2 each have their own RAVE amount now (it was one knob for both).
+      for(const[v,ds,i,e,d,l,k]of[[bfxRave('bass'),n.dist,n.raveIn,n.raveEmph,n.raveDe,n.raveLP,'_raveV'],[bfxRave('acid2'),n.dist2,n.raveIn2,n.raveEmph2,n.raveDe2,n.raveLP2,'_raveV2']]){
+        if(this[k]===v||!ds)continue;this[k]=v;const on=v>0,E=9*v/100,R=RAVE_RANGE;ds.curve=on?this.raveCurve(v):null;if(!i)continue;
+        i.gain.setValueAtTime(on?1/R:1,t);e.gain.setValueAtTime(on?E:0,t);d.gain.setValueAtTime(on?-E:0,t);l.frequency.setValueAtTime(on?9000:this.ctx.sampleRate/2,t);}
+      const gl=bfxGlue();if(n.glue){ramp(n.glue.threshold,t,-1-gl*.16,.05);ramp(n.glue.ratio,t,2.5,.05);ramp(n.glue.knee,t,6,.05);ramp(n.glue.attack,t,.012,.05);ramp(n.glue.release,t,.2,.05);}
       if(n.glueOut)ramp(n.glueOut.gain,t,Math.pow(10,-1.8*(1-Math.exp(-gl/30))/20),.05);
-      const sz=p.fx.size??50;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
+      const sz=BFX_SIZE[bfxNow().space.beat]??50;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
     applySound(){if(!this.ctx||!this.nodes.verbCut)return;const n=this.nodes,f=this.soundFlags(),t=this.ctx.currentTime;
       ramp(n.verbDirect.gain,t,f.mix?0:1,.02);ramp(n.verbCut.gain,t,f.mix?1:0,.02);n.safetyClip.curve=f.mix?n.clipSoft:n.clipHard;n.safetyClip.oversample='none';/* TRACE LATENCY-02: was 2x in MIX mode = 2.9 ms on everything; the limiter keeps peaks under it now */
       ramp(n.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.dubWet.gain,t,f.dub?1:0,.02);if(n.pp){ramp(n.pp.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.pp.dubWet.gain,t,f.dub?1:0,.02);}
@@ -3588,7 +3622,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     // TRACE MIXER-01: HEAR ORIGINAL also returns every strip to neutral.
     applyMixer(mix,time){if(!this.ctx||!this.nodes.strips)return;const n=this.nodes,t=Math.max(this.ctx.currentTime,time??0),ab=!!this.abOriginal,M=mix||this.sectionMix||this.getState().mixer||{},th=this.throws||{};
       const TRIM={hat:1.05,clap:1.1},fx=this.focus;
-      const set=(s,c={},key)=>{const lv=ab?80:(c.level??80),tone=ab?0:(c.tone??0),drv=ab?0:(c.drive??0),pan=ab?0:(c.pan??0),fl=ab?0:(c.filter??0);
+      const set=(s,c={},key)=>{const lv=ab?80:(c.level??80),tone=ab?0:(c.tone??0),drv=ab?0:Math.min(100,(c.drive??0)+(key==='bass'||key==='acid2'?0:bfxRave(key))),pan=ab?0:(c.pan??0),fl=ab?0:(c.filter??0);
         // TRACE MIX-04: TRIM lifts hats and clap 2-2.5 dB (measured 7-8 dB under the kick/snare in the full mix). FOCUS dips every other channel ~7 dB while you hold a channel's fader.
         ramp(s.input.gain,t,lv<=0?0:Math.pow(lv/80,3.1)*(TRIM[key]||1)*(fx&&fx!==key?.42:1),.02);
         if(s.filt){const f=s.filt;if(fl!==0){const a=Math.abs(fl)/100,type=fl<0?'lowpass':'highpass';if(f.type!==type){f.type=type;f.frequency.setValueAtTime(fl<0?20000:20,t);}
@@ -3596,11 +3630,13 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
             if(!s.filtOn){try{s.input.disconnect(s.low);}catch{}s.input.connect(f);f.connect(s.low);s.filtOn=true;}}
           else if(s.filtOn){s.filtOn=false;ramp(f.frequency,t,f.type==='lowpass'?20000:20,.02);ramp(f.Q,t,.7,.02);setTimeout(()=>{if(s.filtOn)return;try{s.input.disconnect(f);f.disconnect(s.low);}catch{}s.input.connect(s.low);},90);}}ramp(s.low.gain,t,-tone*.03,.02);ramp(s.high.gain,t,tone*.06,.02);
         // TRACE DRIVE-02: DRIVE 0 = the old clean path alone; above 0 the delayed clean copy blends into the drive (fully driven from 15).
-        const KD=s.kDrive,m=Math.min(1,drv/15)*(KD?KD.mMax:1),on=drv>0;ramp(s.dry.gain,t,on?0:1,.03);ramp(s.dryD.gain,t,on?1-m:0,.03);ramp(s.wet.gain,t,on?m/(1+drv*.013)*(s.wetTrim||1):0,.03);if(s.subG)ramp(s.subG.gain,t,on?1:0,.03);
+        /* TRACE BEAT-FX-01: RAVE on a drum = more DRIVE and a harder curve (x3 at DEPTH 100); on the kick less of the clean body stays under it */
+        const KD=s.kDrive,rv=ab||key==='bass'||key==='acid2'?0:bfxRave(key),kx=1+rv/50,m=Math.min(1,drv/15)*(KD?KD.mMax+(1-KD.mMax)*rv/170:1),on=drv>0;ramp(s.dry.gain,t,on?0:1,.03);ramp(s.dryD.gain,t,on?1-m:0,.03);ramp(s.wet.gain,t,on?m/(1+drv*.013)*(s.wetTrim||1)*(1+rv/100*({snare:.45,clap:.45,hat:.1}[key]||0)):0,.03);if(s.subG)ramp(s.subG.gain,t,on?1:0,.03);
         if(on&&!s.shaperOn){for(const[a,b]of s.driveIn)a.connect(b);s.shaperOn=true;}else if(!on&&s.shaperOn){s.shaperOn=false;setTimeout(()=>{if(!s.shaperOn)for(const[a,b]of s.driveIn)try{a.disconnect(b);}catch{}},150);}
-        if(on&&s.drv!==drv){s.drv=drv;s.shaper.curve=stripDriveCurve(drv,KD?KD.k:.06);}
+        if(on&&s.drv!==drv+'|'+kx){s.drv=drv+'|'+kx;s.shaper.curve=stripDriveCurve(drv,(KD?KD.k:.06)*kx);}
         if(s.pan)ramp(s.pan.pan,t,Math.max(-1,Math.min(1,pan/100)),.02);
-        if(s.echo){if(!th[key+':echo'])ramp(s.echo.gain,t,ab?0:(c.echo??0)/100*.7,.02);if(!th[key+':space'])ramp(s.space.gain,t,ab?0:(c.space??0)/100*.9,.02);}};
+        if(s.echo){if(!th[key+':echo'])ramp(s.echo.gain,t,ab?0:bfxSend(key,'echo')/100*.7,.02);if(!th[key+':space'])ramp(s.space.gain,t,ab?0:bfxSend(key,'space')/100*.9,.02);}
+        if(s.eqL){const g=v=>ab?0:v<=-26?-48:v;ramp(s.eqL.gain,t,g(c.lo??0),.008);ramp(s.eqM.gain,t,g(c.mid??0),.008);ramp(s.eqH.gain,t,g(c.hi??0),.008);}};
       for(const k of ['kick','snare','hat','clap'])set(n.strips[k],M[k],k);set(n.bassStrip,M.bass,'bass');if(n.strip2)set(n.strip2,M.acid2,'acid2');}
     // TRACE PERF-ENG-01: PERFORM kills (low / high shelves, -40 dB while held) and the master filter ribbon
     // (down = low-pass, up = high-pass, centre = out of the path).
@@ -3615,7 +3651,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       const t=this.ctx.currentTime,key=track+':'+kind;this.throws??={};if(on)this.throws[key]=true;else delete this.throws[key];
       const p=kind==='echo'?s.echo.gain:s.space.gain;hold(p,t);
       if(on)p.setTargetAtTime(kind==='echo'?.95:1,t,.01);
-      else{const c=(this.sectionMix||this.getState().mixer||{})[track]||{};p.setTargetAtTime(this.abOriginal?0:(c[kind]??0)/100*(kind==='echo'?.7:.9),t,.08);}
+      else p.setTargetAtTime(this.abOriginal?0:bfxSend(track,kind)/100*(kind==='echo'?.7:.9),t,.08);
       if(kind==='echo'){const any=Object.keys(this.throws).some(k=>k.endsWith(':echo'));this.fxHold('throw',any?{fb:.55}:null,t);}}
     // TRACE STAB-01: live and recorded stabs.
     stabDown(note,shape,time){/* TRACE NO-STAB-01: stabs retired; recorded stabs stay in saved loops but never sound */return null;if(!this.ctx)return null;const n=this.nodes,v=n.stabVoice;time=this.safeTime(time);
@@ -3847,7 +3883,8 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     resolveFx(time){if(!this.ctx||!this.nodes.delayFeedback)return;const t=time??this.ctx.currentTime,n=this.nodes,st=this.getState(),p=st.params;
       // TRACE ECHO-02 / SPACE-02: FDBK 100 was a feedback of exactly 1.0 (the echo never died: -16 dB, then still -23.5 dB 10 s after the music stopped); up to 50 as before, then up to .85.
       // SPACE at 100 was only ~-11 dB under the dry 303; now up to ~-3 dB, on a curve so the low settings stay gentle.
-      let sendD=p.fx.delay*.007,sendR=Math.pow((p.fx.verb||0)/100,1.3)*1.8;const fbx=(p.fx.fb??18)/100;let fb=fbx<=.5?.15+fbx*.85:.575+(fbx-.5)*.55,dt=60/st.bpm*.75;
+      /* TRACE BEAT-FX-01: the echo's time is the unit's BEAT and its repeats grow with DEPTH (.35 to .65); the 303-only send is gone */
+      const be=bfxNow().echo;let sendD=0,sendR=0,fb=.35+be.depth/100*.3,dt=60/st.bpm*(BFX_MULT[be.beat]||.75);
       for(const v of (this.fxHolds||new Map()).values()){if(v.sendD!=null)sendD=Math.max(sendD,v.sendD);if(v.sendR!=null)sendR=Math.max(sendR,v.sendR);if(v.fb!=null)fb=Math.max(fb,v.fb);if(v.dt!=null)dt=v.dt;}
       fb=Math.min(fb,.9);const up=fb>n.delayFeedback.gain.value+.01;ramp(n.sendDelay.gain,t,sendD,.02);ramp(n.sendReverb.gain,t,sendR,.02);ramp(n.delayFeedback.gain,t,fb,up?.02:.35);ramp(n.delay.delayTime,t,Math.min(1.9,dt),.03);if(n.pp){ramp(n.pp.fb.gain,t,fb,up?.02:.35);ramp(n.pp.delay.delayTime,t,Math.min(1.9,dt),.03);}}
     applyQfx(t=this.ctx?.currentTime){
@@ -3950,7 +3987,7 @@ async function loadState(){
   try{const local=localStorage.getItem(STORAGE_KEY);if(local)data=JSON.parse(local);else{const old=localStorage.getItem('acid-master-blaster-x-v3-1')||localStorage.getItem('acid-master-blaster-x-v3')||localStorage.getItem(LEGACY_STORAGE_KEY);if(old){data=JSON.parse(old);legacy=true;}}}catch(e){_xLog.warn('Local state read failed',e);}
   try{const db=await dbRead('project','current-v3-2')||await dbRead('project','current-v3-1');if(db&&(!data||!legacy&&(db._savedAt||0)>(data._savedAt||0)))data=db;const assets=await dbRead('assets');for(const a of assets||[])if(a?.bytes instanceof ArrayBuffer)engine.assets.set(a.id,{...a,buffer:null});}catch(e){status('Storage read issue: '+e.message);}
   if(data){APP.state=C.validateState(data);if(legacy){try{const scenes=JSON.parse(localStorage.getItem('acid-x-scenes-v1')||'null');if(Array.isArray(scenes))APP.state=C.validateState({...APP.state,scenes});}catch{}status('Legacy project imported; original save left untouched.');}}
-  else{APP.state.song.sections=[];APP.state.song.title='My song';APP.state.patterns[0]=AcidPresets.patternFromPreset('Hard Acid Techno');APP.state.patternNames[0]='ACID LOOP';APP.state.bpm=140;Object.assign(APP.state.params.syn,AcidVoice.CLASSIC);{const m=activeMix();m.bass.echo=18;m.bass.space=5;}}
+  else{APP.state.song.sections=[];APP.state.song.title='My song';APP.state.patterns[0]=AcidPresets.patternFromPreset('Hard Acid Techno');APP.state.patternNames[0]='ACID LOOP';APP.state.bpm=140;Object.assign(APP.state.params.syn,AcidVoice.CLASSIC);}
   APP.runtime.song.selected=APP.state.song.sections[0]?.id||null;APP.runtime.stepOct=APP.state.stepOct;return !!data;
 }
 async function saveState(){const payload={...APP.state,_savedAt:Date.now()};let localOK=false,dbOK=false;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(payload));localOK=true;}catch{}try{await dbWrite('project',payload,'current-v3-2');dbOK=true;}catch{}if(!localOK&&!dbOK){$('store-status').textContent='SAVE JSON REQUIRED';status('Browser save unavailable · use More → Project → Save project');return false;}$('store-status').textContent='saved';return true;}
@@ -3959,8 +3996,20 @@ function pushHistory(force=false){const h=APP.runtime.history,snap=JSON.stringif
 function pushHistoryDebounced(){clearTimeout(pushHistoryDebounced.timer);pushHistoryDebounced.timer=setTimeout(()=>pushHistory(),250);}
 function commit(render=true){saveStateDebounced();pushHistory();if(render)refreshUI();}
 function mutateState(fn,render=true){fn();commit(render);}
-function undo(){clearTimeout(pushHistoryDebounced.timer);pushHistory();const h=APP.runtime.history;if(h.undo.length<2)return toast('NOTHING TO UNDO');stopForEdit();h.redo.push(h.undo.pop());APP.state=C.validateState(JSON.parse(h.undo.at(-1)));refreshUI();saveStateDebounced();toast('UNDO');}
-function redo(){const h=APP.runtime.history;if(!h.redo.length)return toast('NOTHING TO REDO');stopForEdit();const s=h.redo.pop();h.undo.push(s);APP.state=C.validateState(JSON.parse(s));refreshUI();saveStateDebounced();toast('REDO');}
+/* TRACE BEAT-FX-01 (build 39): the BEAT FX unit's controls (MIXER on the phone, FX on the web, MIDI knobs). */
+function bfxSet(fn,save=true){const b=APP.state.bfx||(APP.state.bfx=C.cleanBfx(null));fn(b);if(b.glue)b.glue.to='master';engine.applyBfx?.();if(save)commit(false);}
+function bfxKnob(kind,v){bfxSet(b=>{b[kind].depth=Math.round(Math.max(0,Math.min(1,v))*100);b[kind].on=v>.02;},false);midiUiSync();}
+/* TRACE CLEAR-ALL-01 (build 39): the whole song back to a fresh start: every pattern, sound, mix and FX setting, the song,
+ * moments and loops. UNDO brings it all back. Kept: the MIDI map (it belongs to the controller) and the stored samples and
+ * vocals (no lane uses them until they are picked again). The transport keeps running. */
+function clearAll(){
+  clearTimeout(pushHistoryDebounced.timer);pushHistory();const r=APP.runtime,midiMap=APP.state.midiMap;
+  APP.state=C.validateState(C.defaultState());APP.state.midiMap=midiMap;   // validated: the same shape as a loaded project (moments etc.)
+  r.pendingPattern=null;r.pendingMix=null;r.pendingMoment=null;r.lockTarget=null;r.pendingKick=null;if(r.editStep)r.editStep.idx=0;
+  engine.sectionMix=null;try{for(const k of Object.keys(engine.throws||{})){const [t,kind]=k.split(':');engine.throwSend(t,kind,false);}}catch(e){}
+  engine.applySound?.();engine.applyBfx?.();commit(true);toast('CLEARED · UNDO brings it all back',3200);}
+function undo(){clearTimeout(pushHistoryDebounced.timer);pushHistory();const h=APP.runtime.history;if(h.undo.length<2)return toast('NOTHING TO UNDO');stopForEdit();h.redo.push(h.undo.pop());APP.state=C.validateState(JSON.parse(h.undo.at(-1)));engine.applyBfx?.();refreshUI();saveStateDebounced();toast('UNDO');}
+function redo(){const h=APP.runtime.history;if(!h.redo.length)return toast('NOTHING TO REDO');stopForEdit();const s=h.redo.pop();h.undo.push(s);APP.state=C.validateState(JSON.parse(s));engine.applyBfx?.();refreshUI();saveStateDebounced();toast('REDO');}
 function stopForEdit(){/* TRACE NEVER-STOP-01: edits apply live; the song reads the arrangement on every step. */}
 function bytesToBase64(bytes){const a=new Uint8Array(bytes);let out='';for(let i=0;i<a.length;i+=24576){let s='';for(const v of a.subarray(i,i+24576))s+=String.fromCharCode(v);out+=btoa(s);}return out;}
 function base64ToBytes(str){if(typeof str!=='string')throw new Error('Invalid embedded audio.');const s=atob(str),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a.buffer;}
@@ -4244,7 +4293,7 @@ function wireStepPointers(){const grid=$('seq-grid');
 const FADER_DEFS={
   syn:[['cutoff','CUT'],['res','RES'],['env','ENV'],['decay','DEC'],['accent','ACC'],['lfoRate','RATE'],['lfoAmt','AMT'],['drive','DRV'],['porta','PRT'],['unison','UNI'],['detune','DET'],['sub','SUB'],['chorus','CHR'],['crush','CRU']],
   drm:[['kick','tune','PITCH'],['kick','decay','DECAY'],['kick','punch','PUNCH'],['kick','trans','TRANS'],['kick','tone','TONE'],['snare','snap','SNARE'],['hat','decay','HAT'],['clap','decay','CLAP']],
-  fx:[['delay','DLY'],['verb','VRB'],['vol','MSTR'],['rave','RAVE'],['fb','FDBK'],['size','SIZE'],['glue','GLUE']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
+  fx:[['vol','MSTR']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
 };
 /* Horizontal parameter controls are implemented in touch.js. */
 function prDraw(){const cv=$('pr-canvas');if(!cv||!PR.active)return;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const dpr=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);PR.rowH=h/PR.numVis;const p=APP.state.patterns[APP.state.currentPattern],W=prWin(p),sw=(w-PR.keyW)/W.cols;
@@ -5077,6 +5126,7 @@ function setupFaders() {
     }
     if (more) parent.after(more);
   }
+  bfxWebBuild();
 
   syncFadersFromState();
 }
@@ -5871,7 +5921,7 @@ function buildDock(){
   // MIX
   const mixRows=buildConsole();
   const msl=textNode('div','','pd-label pd-conbar');
-  const msq=button('ON BAR',()=>{MOM.sync=!MOM.sync;try{localStorage.setItem('acidx.muteSync',MOM.sync?'1':'0');}catch{}if(!MOM.sync)momentFlushMix();syncDock();},'mini pd-msq');msq.id='pd-ms-sync';msq.title='ON BAR: while playing, mute and solo taps wait for the next bar line so they land together. NOW: instant.';const dry=button('DRY ALL',()=>{const m=activeMix();for(const t of TRACKS){m[t].echo=0;m[t].space=0;}engine.applyMixer?.();commit(false);conSync();toast('ALL ECHO AND SPACE OFF · UNDO BRINGS THEM BACK');},'mini');dry.title='Turn every channel\u2019s ECHO and SPACE off';msl.append(CON.focusBtn,dry,msq);
+  const msq=button('ON BAR',()=>{MOM.sync=!MOM.sync;try{localStorage.setItem('acidx.muteSync',MOM.sync?'1':'0');}catch{}if(!MOM.sync)momentFlushMix();syncDock();},'mini pd-msq');msq.id='pd-ms-sync';msq.title='ON BAR: while playing, mute and solo taps wait for the next bar line so they land together. NOW: instant.';const dry=button('FX OFF',()=>{bfxSet(b=>{b.echo.on=false;b.space.on=false;});bfxWebSync();toast('BEAT FX ECHO AND SPACE OFF · UNDO BRINGS THEM BACK');},'mini');dry.title='Turn the BEAT FX ECHO and SPACE off';msl.append(CON.focusBtn,dry,msq);
   panes.mix.append(msl,mixRows);
   // PADS: STAB | KEYS | VOICE
   const padSeg=dockSeg([['play','PLAY'],['voice','VOICE']],()=>DOCK.pad==='voice'?'voice':'play',v=>{DOCK.pad=v;dockSavePrefs();});padSeg.id='pd-pad-seg';
@@ -6075,7 +6125,6 @@ function buildTB(){
   const S=()=>tbSyn(),live=()=>{engine.updateParams?.();if(!buildTB.raf)buildTB.raf=requestAnimationFrame(()=>{buildTB.raf=0;syncFadersFromState();});},save=()=>commit(false);
   const knobs=document.createElement('div');knobs.className='tb-knobs';
   for(const [k,label,def] of [['cutoff','CUTOFF',35],['res','RESO',82],['env','ENV MOD',64],['decay','DECAY',44],['accent','ACCENT',72],['drive','DRIVE',28]])knobs.append(tbKnob(label,()=>S()[k],v=>{S()[k]=v;live();},{def,done:save}));
-  knobs.append(tbKnob('ECHO',()=>activeMix()[tbL()].echo||0,v=>{activeMix()[tbL()].echo=Math.round(v);engine.applyMixer?.();},{def:0,done:save}));
   knobs.append(tbKnob('SHIFT',()=>APP.state.params.engine.shift[tbL()]||0,v=>{APP.state.params.engine.shift[tbL()]=Math.round(v);},{min:-50,max:50,def:0,fmt:v=>shiftFmt(v),done:save}));
   knobs.append(tbKnob('LAST STEP',()=>APP.state.params.engine.poly[tbL()]||C.NS,v=>{const n=Math.round(v);APP.state.params.engine.poly[tbL()]=n>=C.NS?null:n;tbSync();},{min:1,max:C.NS,def:C.NS,fmt:v=>Math.round(v)>=C.NS?String(C.NS):String(Math.round(v)),done:save}));
   const wave=button('',()=>{hap();S().wave=S().wave==='square'?'sawtooth':'square';live();save();tbSync();},'tb-wave');wave.id='tb-wave';
@@ -6610,7 +6659,7 @@ function MIX_DEFAULT(track,k){return k==='level'?80:k==='pan'?(track==='hat'?20:
  * DECAY: drums shorter/longer (303 and TB 2: their own Decay). PITCH: semitones (drums retune, 303 / TB 2 transpose).
  * FOCUS: while a finger is on a channel fader, every other channel dips ~7 dB so you hear the change in the mix. */
 const CON={page:(()=>{try{return localStorage.getItem('acidx.conPage')||'level';}catch{return 'level';}})(),focus:(()=>{try{return localStorage.getItem('acidx.conFocus')==='1';}catch{return false;}})(),strips:[],chips:[]};
-const CON_PAGES=[['level','LEVEL'],['filter','FILTER'],['decay','DECAY'],['pitch','PITCH'],['drive','DRIVE'],['echo','ECHO'],['space','SPACE'],['pan','PAN']];
+const CON_PAGES=[['level','LEVEL'],['filter','FILTER'],['decay','DECAY'],['pitch','PITCH'],['drive','DRIVE'],['pan','PAN']];   // TRACE BEAT-FX-01: ECHO / SPACE pages gone
 function conSpec(t,page){
   const m=()=>activeMix()[t],acid=isAcidT(t),syn=t==='bass'?'syn':'syn2';
   if(page==='decay'&&acid)return {min:0,max:100,def:DEFAULT_SYN_DECAY,get:()=>APP.state.params[syn].decay,set:v=>{APP.state.params[syn].decay=v;engine.updateParams?.();conFaderSync();},fmt:v=>String(v)};
@@ -6840,7 +6889,7 @@ function jamBarSync(){
  * to centre when you let go). Nothing on this screen stops the music. */
 const PF={open:false,auto:false,page:(()=>{try{return localStorage.getItem('acidx.pfPage')||'level';}catch{return 'level';}})(),
   autoRotate:(()=>{try{return localStorage.getItem('acidx.pfAuto')!=='0';}catch{return true;}})(),strips:[],knobs:[],timer:0};
-const PF_PAGES=[['level','LEVEL'],['filter','FILTER'],['echo','ECHO'],['space','SPACE']];
+const PF_PAGES=[['level','LEVEL'],['filter','FILTER']];
 const PF_THROWS={echo:['bass','acid2'],space:['snare','clap','hat']};
 function pfOpen(auto=false){
   if(!$('pf-mode'))buildPerform();if(TB.open)tbClose();if(APP.runtime.view!=='jam')setView('jam',true);
@@ -7143,8 +7192,8 @@ const MIDI_TARGETS=[
   ...[['cutoff','CUTOFF'],['res','RESO'],['env','ENV MOD'],['decay','DECAY'],['accent','ACCENT'],['drive','DRIVE']].map(([k,l])=>({id:'syn.'+k,label:l,group:'303 / TB 2 (selected line)',apply:v=>{synObj()[k]=Math.round(v*100);engine.updateParams?.();midiUiSync();}})),
   ...TRACK_ORDER.map(t=>({id:'lvl.'+t,label:(DOCK_NAMES[t]||t).toUpperCase()+' LEVEL',group:'Channel levels',apply:v=>{activeMix()[t].level=Math.round(v*100);engine.applyMixer?.();midiUiSync();}})),
   {id:'mfilter',label:'MASTER FILTER',group:'Performance',apply:v=>{const f=Math.round((v-.5)*200);engine.perfFilter?.(Math.abs(f)<8?0:f);}},
-  {id:'fx.delay',label:'303 ECHO',group:'Performance',apply:v=>{activeMix().bass.echo=Math.round(v*100);engine.applyMixer?.();midiUiSync();}},
-  {id:'fx.verb',label:'303 SPACE',group:'Performance',apply:v=>{activeMix().bass.space=Math.round(v*100);engine.applyMixer?.();midiUiSync();}},
+  {id:'fx.delay',label:'BEAT FX ECHO (depth, 0 = off)',group:'Performance',apply:v=>bfxKnob('echo',v)},
+  {id:'fx.verb',label:'BEAT FX SPACE (depth, 0 = off)',group:'Performance',apply:v=>bfxKnob('space',v)},
   {id:'fx.vol',label:'MASTER',group:'Performance',apply:v=>{APP.state.params.fx.vol=Math.round(v*100);engine.updateParams?.();midiUiSync();}},
   {id:'joy.up',label:'JOYSTICK UP → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.up=v;joyXY();}},
   {id:'joy.down',label:'JOYSTICK DOWN → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.down=v;joyXY();}},
@@ -7255,7 +7304,7 @@ function keepEditInView(){
 /* TRACE FX-ONE-PLACE-01: ECHO and SPACE knobs for a channel. Turn = amount. Hold still = throw it into the
  * delay / reverb for as long as you hold. Used in MIX (every channel side by side) and under each track row. */
 function sendKnobs(t,cls){
-  const box=document.createElement('div');box.className=cls||'send-knobs';
+  const box=document.createElement('div');box.className=cls||'send-knobs';if(APP.state.bfx)return box;   // TRACE BEAT-FX-01: no per-channel sends now
   for(const [k,label] of [['echo','ECHO'],['space','SPACE']]){
     const kn=tbKnob(label,()=>activeMix()[t][k]??0,v=>{activeMix()[t][k]=Math.round(v);engine.applyMixer?.();},{min:0,max:100,def:0,fmt:v=>v?String(Math.round(v)):'OFF',done:()=>commit(false)});
     kn.classList.add('send-knob','sk-'+k);attachThrow(kn,t,k);box.append(kn);SENDK.push(kn);}
@@ -7311,7 +7360,7 @@ const MIDI_PROFILES=[{id:'mlxd2',name:'KORG minilogue xd',match:/minilogue\s*-?\
        '16':'lvl.kick','17':'lvl.snare','18':'lvl.hat','19':'lvl.clap','39':'lvl.bass','40':'lvl.acid2','33':'fx.vol',
        '106':'fx.delay','107':'fx.delay','109':'fx.verb','110':'fx.verb','1':'joy.up','2':'joy.down',
        '48':'sel.synth','49':'sel.drum','34':'sel.pitch','35':'sel.pitch','57':'xy.mode'},
-  help:'FILTER: CUTOFF, RESONANCE, DRIVE switch → the 303 (selected line). EG: ATTACK → ACCENT, DECAY → DECAY, INT → ENV MOD. AMP EG A/D/S/R → KICK / SNARE / HATS / CLAP levels. MIXER: VCO 1 → 303 level, VCO 2 → TB 2 level, MULTI → master. DELAY depth → 303 ECHO, REVERB depth → 303 SPACE. SELECTED CHANNEL: VCO 1 OCTAVE picks 303 (16′/8′) or TB 2 (4′/2′); VCO 2 OCTAVE picks KICK / SNARE / HATS / CLAP (16′ / 8′ / 4′ / 2′); the row lights up in the grid (tapping a row name selects it too). VCO 1 or VCO 2 PITCH = that channel\'s pitch (±12, centre = 0); with REC on, drum pitch moves are recorded. JOYSTICK = the XY pad in the FX tab, in every direction: push it anywhere and the sound moves like a finger on the pad, let go and it snaps back. LFO WAVE switch picks the XY mode: KAOSS / FILTER / ACID. Keys play the PLAY voice.'}];
+  help:'FILTER: CUTOFF, RESONANCE, DRIVE switch → the 303 (selected line). EG: ATTACK → ACCENT, DECAY → DECAY, INT → ENV MOD. AMP EG A/D/S/R → KICK / SNARE / HATS / CLAP levels. MIXER: VCO 1 → 303 level, VCO 2 → TB 2 level, MULTI → master. DELAY depth → BEAT FX ECHO, REVERB depth → BEAT FX SPACE (all the way down = off; the channel is the one picked on MIXER). SELECTED CHANNEL: VCO 1 OCTAVE picks 303 (16′/8′) or TB 2 (4′/2′); VCO 2 OCTAVE picks KICK / SNARE / HATS / CLAP (16′ / 8′ / 4′ / 2′); the row lights up in the grid (tapping a row name selects it too). VCO 1 or VCO 2 PITCH = that channel\'s pitch (±12, centre = 0); with REC on, drum pitch moves are recorded. JOYSTICK = the XY pad in the FX tab, in every direction: push it anywhere and the sound moves like a finger on the pad, let go and it snaps back. LFO WAVE switch picks the XY mode: KAOSS / FILTER / ACID. Keys play the PLAY voice.'}];
 function midiProfileOf(port){const n=port?.name||'';return MIDI_PROFILES.find(x=>x.match.test(n))||null;}
 function midiSheetOpen(){const m=$('midi-sheet');return !!m&&!m.hidden;}
 function midiUseProfile(pr,auto){MX.map={...pr.map};MX.auto=false;MX.profile=pr.id;MX.learn=null;midiSave();midiSheetSync();
@@ -7535,8 +7584,18 @@ function renderPresetList(){const el=$('preset-list');el.replaceChildren();
   const core=n=>['acid','techno'].includes(PRESET_DATA[n].type)||n==='Acid House',names=Object.keys(PRESET_DATA),more=names.filter(n=>!core(n));
   for(const n of names.filter(core))el.append(mk(n));
   if(more.length){const d=document.createElement('details');d.className='preset-more';const s=document.createElement('summary');s.textContent='Other genres ('+more.length+')';const g=document.createElement('div');g.className='preset-grid';for(const n of more)g.append(mk(n));d.append(s,g);el.append(d);}const phrases=$('phrase-preset-list');phrases.replaceChildren();for(const name of Object.keys(PHRASE_PRESETS))phrases.append(button(name,()=>applyPhrasePreset(name),'mini'));}
+/* TRACE BEAT-FX-01: the web's BEAT FX block, the same unit as the phone's MIXER: effect, channel, beat, depth, on. */
+function bfxWebBuild(){const host=$('fx-faders');if(!host||!host.after)return;let box=document.getElementById('bfx-web');if(!box){box=document.createElement('div');box.id='bfx-web';box.className='bfx-web';host.after(box);}bfxWebSync();}
+function bfxWebSync(){const box=typeof document!=='undefined'&&document.getElementById?document.getElementById('bfx-web'):null;if(!box||!box.replaceChildren)return;const b=APP.state.bfx,k=b.sel,e=b[k];box.replaceChildren();
+  const go=f=>{bfxSet(f);bfxWebSync();},row=(lab,list,cur,fn,dis)=>{const r=document.createElement('div');r.className='row-inline bfx-row';const l=document.createElement('span');l.className='small-note';l.textContent=lab;r.append(l);
+    for(const [id,t] of list){const btn=button(t,()=>fn(id));btn.classList.toggle('active',cur===id);if(dis)btn.disabled=true;r.append(btn);}box.append(r);};
+  row('EFFECT',[['echo','ECHO'],['space','SPACE'],['rave','RAVE'],['glue','GLUE']].map(([i,t])=>[i,t+(b[i].on?' ●':'')]),k,id=>go(x=>{x.sel=id;}));
+  row('TO',[['bass','303'],['acid2','TB 2'],['kick','KICK'],['snare','SNARE'],['hat','HATS'],['clap','CLAP'],['master','MASTER']],e.to,id=>go(x=>{x[k].to=id;}),k==='glue');
+  if(k==='echo'||k==='space')row(k==='echo'?'BEAT':'LENGTH',C.BFX_BEATS.map(x=>[x,x]),e.beat,id=>go(x=>{x[k].beat=id;}));
+  const r=document.createElement('div');r.className='row-inline bfx-row';const l=document.createElement('span');l.className='small-note';l.textContent='DEPTH';const rng=document.createElement('input');rng.type='range';rng.min='0';rng.max='100';rng.value=String(e.depth);
+  rng.oninput=()=>bfxSet(x=>{x[k].depth=+rng.value;},false);rng.onchange=()=>commit(false);const on=button(e.on?k.toUpperCase()+' ON':'TURN ON',()=>go(x=>{x[k].on=!x[k].on;}),'');on.classList.toggle('active',e.on);r.append(l,rng,on);box.append(r);}
 function refreshUI(){
-  renderPatternBank();renderChainReadout();renderSequencerGrid();syncMuteButtons();refreshParamsToAudioAndUI();renderKickBanks();dmoSync();syncEngineUI();renderSampleBin();renderMIDIMapRows();showMissingAssets();syncDirectControls();
+  bfxWebSync();renderPatternBank();renderChainReadout();renderSequencerGrid();syncMuteButtons();refreshParamsToAudioAndUI();renderKickBanks();dmoSync();syncEngineUI();renderSampleBin();renderMIDIMapRows();showMissingAssets();syncDirectControls();
 }
 function setView(view,keepTB=false){
   if(!keepTB&&typeof TB==='object'&&TB.open)tbClose();

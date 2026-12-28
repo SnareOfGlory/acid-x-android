@@ -30,8 +30,6 @@ final class JamView extends View {
     private final Paint ms = Ui.text(Ui.TEXT2, 10f, true), pageTxt = Ui.text(Ui.TEXT2, 10f, true), msBox = Ui.stroke(Ui.LINE2, Ui.dp(1));
     // TRACE PLOCK-02: the held step (amber frame) and what a step carries: locks (amber dot), probability (dimmer), ratchets (ticks)
     private final Paint holdBox = Ui.stroke(0xFFFFB347, Ui.dp(2.2f)), amber = Ui.fill(0xFFFFB347), tick = Ui.fill(0xCCFFFFFF);
-    // TRACE FX-BADGE-01: E / S badges on a lane that sends to the echo / reverb (amber over 50)
-    private final Paint badgeTxt = Ui.text(0xFF111111, 8f, true);
     private final Paint pendBox = Ui.stroke(0xFFFFB347, Ui.dp(2.4f));
 
     // layout (px), computed in onSizeChanged
@@ -111,20 +109,7 @@ final class JamView extends View {
             boolean mP = pm != null && pm.has(t), sP = ps != null && ps.has(t);
             drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", mP ? pm.optBoolean(t) : muted, Ui.RED, mP);
             drawMs(c, headW / 2f + Ui.dp(1), mt, headW - gap - Ui.dp(1), mb, "S", sP ? ps.optBoolean(t) : solo, Ui.YELLOW, sP);
-            // TRACE FX-BADGE-01: E / S badges, top right of the header
-            JSONObject wetAll = jam.optJSONObject("wet");
-            JSONArray wt = wetAll == null ? null : wetAll.optJSONArray(t);
-            if (wt != null) {   // stacked on the header's right edge: E (echo) above S (space), clear of the name
-                float br = headW - gap - Ui.dp(2), bl = br - Ui.dp(12);
-                for (int k = 0; k < 2; k++) {
-                    int v = wt.optInt(k, 0);
-                    if (v <= 0) continue;
-                    float bt = y0 + Ui.dp(3) + k * Ui.dp(11);
-                    fill.setColor(v > 50 ? 0xFFFFB347 : Ui.alpha(hue, .85f));
-                    Ui.round(c, bl, bt, br, bt + Ui.dp(9.5f), Ui.dp(3), fill);
-                    Ui.center(c, k == 0 ? "E" : "S", (bl + br) / 2f, bt + Ui.dp(4.75f), badgeTxt);
-                }
-            }
+            // TRACE BEAT-FX-01 (build 39): the E / S badges are gone with the per-lane sends (the BEAT FX unit is on MIXER)
             // steps
             JSONArray lane = lanes == null ? null : lanes.optJSONArray(t);
             JSONArray lab = labels == null ? null : labels.optJSONArray(t);
@@ -205,8 +190,6 @@ final class JamView extends View {
         if (y < msTop(y0, y1) || y > y0 + laneH) return null;
         return x < headW / 2f ? "M" : "S";
     }
-    // TRACE FX-BADGE-01: double-tap a lane's badge corner = that lane dry
-    private long badgeTapAt; private int badgeLane = -1;
 
     private float[] keyBox() { float r = getWidth() - Ui.dp(46); return new float[]{r - Ui.dp(96), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private float[] syncBox() { float r = keyBox()[0] - Ui.dp(6), l = Math.max(pages() * Ui.dp(70) + Ui.dp(4), r - Ui.dp(92)); return new float[]{l, Ui.dp(2), r, pageH - Ui.dp(2)}; }
@@ -264,12 +247,7 @@ final class JamView extends View {
         String t = Ui.TRACKS[li];
         float y0 = top + li * laneH, y1 = y0 + laneH - gap;
         if (x < headW) {
-            if (x > headW - Ui.dp(22) && y < y0 + Ui.dp(26)) {   // TRACE FX-BADGE-01: the badge corner; a second tap within 0.35 s = lane dry
-                long nowT = android.os.SystemClock.uptimeMillis();
-                if (badgeLane == li && nowT - badgeTapAt < 350) { badgeLane = -1; host.action("NATIVE.dryTrack(" + Core.s(t) + ")"); return; }
-                badgeLane = li; badgeTapAt = nowT;
-                host.selectLane(t);
-            } else if (y >= msTop(y0, y1)) {
+            if (y >= msTop(y0, y1)) {
                 return;   // M / S already acted on press-down
             } else if (Ui.isDrum(t) && y > y0 + Ui.dp(20)) {
                 if (!sampleName(t).isEmpty()) host.local("sheet:samples");   // SAMPLE-CLEAR-01: on a sample: where it is cleared

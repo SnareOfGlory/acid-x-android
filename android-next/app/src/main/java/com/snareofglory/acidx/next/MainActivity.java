@@ -28,8 +28,8 @@ import java.nio.charset.StandardCharsets;
 /**
  * ACID-X N: native screens over the ACID-X core. Every frame it collects the core's events (toasts, "state changed")
  * and the running step; when something changed it re-reads what the screens draw. ⋮ opens SOUND & PROJECT.
- * The tab bar switches the lower half: JAM (grid + lane knobs), TB (TB-03 programming, full screen), MIX, PADS, FX, XY,
- * LOOPS (moments + kick bank), VOX (vocals). Those screens are panels the core describes (web/panels.js,
+ * The tab bar switches the lower half: JAM (grid + lane knobs), TB (TB-03 programming, full screen), MIXER (DJM-style
+ * strips + the BEAT FX unit), PERFORM (pads + FX pads), XY, VOX (vocals). Those screens are panels the core describes (web/panels.js,
  * web/panels_more.js), drawn by PanelView. On JAM the strip under the grid switches between the lane's SOUND knobs and
  * ENHANCE, and holds MOTION recording. SAMPLES, DECK, MIDI LEARN and VOICE AI open as sheets over everything.
  * Actions starting with '@' are handled here: tab:, jam:, sheet:, close, pick:<purpose>[:arg], mic, prompt:<what>:<title>.
@@ -38,7 +38,7 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private static final int REQ_PICK = 7, REQ_MIC = 8;
     private BarsView bars;
     private JamView jam;
-    private KnobsView knobs, fxKnobs;
+    private KnobsView knobs;
     private MenuButtons menuButtons;
     private View menu;
     private TextView toast;
@@ -54,9 +54,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
     private KnobsView knobsDirty;
     private String lane = "bass";
     private long toastUntil;
-    private JSONObject waves = new JSONObject();
     private boolean recording;
-    private MenuButtons.Btn saw1, sqr1, saw2, sqr2, rec;
+    private MenuButtons.Btn rec, clearAllBtn;
+    private long clearArmed;   // TRACE CLEAR-ALL-01: the first tap arms CLEAR ALL for 3 s, the second clears
     private PanelView panel, tabs;
     private LinearLayout col;
     private String tab = "jam";
@@ -171,14 +171,6 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String grab(int i, boolean on) { return "NATIVE.knobGrab(" + Core.s(lane) + "," + i + "," + on + ")"; }
         @Override public String reset(int i) { return "NATIVE.resetKnob(" + Core.s(lane) + "," + i + ")"; }
     };
-    private final KnobsView.Binding fxBinding = new KnobsView.Binding() {
-        @Override public String title() { return "SOUND  ·  303 + TB 2 EFFECTS, MIX GLUE, MASTER"; }
-        @Override public int hue() { return Ui.ACID; }
-        @Override public String query() { return "NATIVE.fxKnobs()"; }
-        @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setFx(" + Core.s(k.optString("key")) + "," + v + ")"; }
-        @Override public String done() { return "commit(false)"; }
-        @Override public String throwJs(boolean on) { return null; }
-    };
 
     // ---- splash (TRACE SPLASH-01/02) ----
     private File splashFile() { return new File(getFilesDir(), SplashView.CUSTOM_FILE); }
@@ -260,32 +252,23 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         headRow.addView(head, new LinearLayout.LayoutParams(-2, -2));
         headRow.addView(ver, new LinearLayout.LayoutParams(0, -2, 1f));
         box.addView(headRow);
-        fxKnobs = new KnobsView(this, this, fxBinding);
-        fxKnobs.cols = 4;
-        box.addView(fxKnobs, new LinearLayout.LayoutParams(-1, (int) Ui.dp(230)));
-        // TRACE FX-LABEL-01: what each knob does and what it reaches
+        // TRACE BEAT-FX-01 (build 39): the effect knobs that were here (303 ECHO / SPACE / RAVE, FDBK, SIZE, MIX GLUE) are the
+        // BEAT FX unit on MIXER now; the 303 / TB 2 waves are in each one's SOUND on MIXER (tap its name).
         TextView fxNote = new TextView(this);
-        fxNote.setText("303 ECHO, SPACE and RAVE work on the 303 and TB 2 only (each drum has its own ECHO and SPACE in MIX).\n"
-                + "ECHO: how much goes into the echo  ·  FDBK: how long the echoes keep repeating\n"
-                + "SPACE: how much goes into the reverb  ·  SIZE: how long the reverb rings\n"
-                + "RAVE: distortion on the 303s, gritty from about 50 up\n"
-                + "GLUE: squeezes the whole mix together (denser, same volume)  ·  MASTER: output volume");
+        fxNote.setText("ECHO, SPACE, RAVE and GLUE: MIXER → BEAT FX (pick the effect, tap FX on a channel, set DEPTH, tap ON).\n"
+                + "A channel's sound (303 / TB 2 wave, drum type): tap its name at the top of MIXER.  ·  MASTER volume: MIXER.");
         fxNote.setTextColor(Ui.TEXT2);
         fxNote.setTextSize(11f);
         fxNote.setLineSpacing(0, 1.15f);
         fxNote.setPadding((int) Ui.dp(14), 0, (int) Ui.dp(14), (int) Ui.dp(10));
         box.addView(fxNote);
         menuButtons = new MenuButtons(this);
-        saw1 = new MenuButtons.Btn("SAW", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','sawtooth')"));
-        sqr1 = new MenuButtons.Btn("SQUARE", Ui.hue("bass"), () -> action("NATIVE.setWave('syn','square')"));
-        saw2 = new MenuButtons.Btn("SAW", Ui.hue("acid2"), () -> action("NATIVE.setWave('syn2','sawtooth')"));
-        sqr2 = new MenuButtons.Btn("SQUARE", Ui.hue("acid2"), () -> action("NATIVE.setWave('syn2','square')"));
         rec = new MenuButtons.Btn("● REC", Ui.RED, () -> action("NATIVE.rec()"));
-        menuButtons.rows.add(new MenuButtons.Row("303 WAVE").add(saw1).add(sqr1));
-        menuButtons.rows.add(new MenuButtons.Row("TB 2 WAVE").add(saw2).add(sqr2));
         menuButtons.rows.add(new MenuButtons.Row("PROJECT")
                 .add(new MenuButtons.Btn("SAVE", Ui.TEXT, () -> action("NATIVE.saveProject()")))
                 .add(new MenuButtons.Btn("LOAD", Ui.TEXT, () -> pick("project", ""))));
+        clearAllBtn = new MenuButtons.Btn("CLEAR ALL", Ui.RED, this::clearAllTap);
+        menuButtons.rows.add(new MenuButtons.Row("SONG (UNDO BRINGS IT BACK)").add(clearAllBtn));
         menuButtons.rows.add(new MenuButtons.Row("SOUNDS & GEAR")
                 .add(new MenuButtons.Btn("SAMPLES", Ui.TEXT, () -> { closeMenu(); openSheet("samples"); }))
                 .add(new MenuButtons.Btn("DECK", 0xFFFF7700, () -> { closeMenu(); openSheet("deck"); }))
@@ -321,6 +304,20 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         sv.addView(box);
         sv.setBackgroundColor(0xF2101013);
         return sv;
+    }
+
+    // TRACE CLEAR-ALL-01: two taps within 3 s (the first one turns the button into TAP AGAIN = CLEAR)
+    private void clearAllTap() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (clearArmed != 0 && now - clearArmed < 3000) {
+            clearArmed = 0; clearAllBtn.label = "CLEAR ALL"; clearAllBtn.active = false; menuButtons.invalidate();
+            closeMenu(); action("NATIVE.clearAll()");
+            return;
+        }
+        clearArmed = now; clearAllBtn.label = "TAP AGAIN = CLEAR EVERYTHING"; clearAllBtn.active = true; menuButtons.invalidate();
+        menuButtons.postDelayed(() -> {
+            if (clearArmed != 0 && android.os.SystemClock.uptimeMillis() - clearArmed >= 2900) { clearArmed = 0; clearAllBtn.label = "CLEAR ALL"; clearAllBtn.active = false; menuButtons.invalidate(); }
+        }, 3000);
     }
 
     private void setReactiveMode(int mode) {
@@ -581,14 +578,9 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
 
     private void refreshMenu() throws Exception {
         menuDirty = false;
-        String r = Core.q("({fx:NATIVE.fxKnobs(),waves:NATIVE.waves(),rec:NATIVE.recording()})");
+        String r = Core.q("({rec:NATIVE.recording()})");
         if (r == null || r.equals("null")) { menuDirty = true; return; }
         JSONObject o = new JSONObject(r);
-        fxKnobs.knobs = o.optJSONArray("fx"); fxKnobs.invalidate();
-        JSONObject w = o.optJSONObject("waves");
-        if (w != null) waves = w;
-        saw1.active = !"square".equals(waves.optString("syn")); sqr1.active = !saw1.active;
-        saw2.active = !"square".equals(waves.optString("syn2")); sqr2.active = !saw2.active;
         recording = o.optBoolean("rec");
         rec.active = recording;
         // rec is already in its own row; never replace a button in SOUNDS & GEAR.
