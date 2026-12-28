@@ -1,5 +1,6 @@
 // Node types: Gain, Oscillator, AudioBufferSource, ConstantSource, BiquadFilter, WaveShaper, Delay,
-// StereoPanner, Analyser, DynamicsCompressor, ScriptProcessor (pass-through), MediaStreamDestination (recorder).
+// StereoPanner, Analyser, DynamicsCompressor, MediaStreamDestination (recorder).
+#include "tplimit.h"
 #include <algorithm>
 #include <climits>
 #include <cstdio>
@@ -808,13 +809,33 @@ struct RecNode : Node {
   int tailQ() override { return INT_MAX / 2; }
 };
 
-std::string Engine::recordingWav(int id) {
+std::string Engine::recordingWav(int id, bool limit) {
   auto it = nodes.find(id);
   if (it == nodes.end()) return "";
   auto* r = dynamic_cast<RecNode*>(it->second);
   if (!r) return "";
-  size_t total = 0;
-  for (size_t i = 0; i < r->chunks.size(); i++) total += (i + 1 == r->chunks.size()) ? r->used : RecNode::CH;
+  std::vector<float> x;
+  for (size_t i = 0; i < r->chunks.size(); i++) {
+    size_t n = (i + 1 == r->chunks.size()) ? r->used : RecNode::CH;
+    x.insert(x.end(), r->chunks[i].begin(), r->chunks[i].begin() + n);
+  }
+  const size_t total = x.size(), frames = total / 2;
+  // TRACE TP-EXPORT-01: the master recording is limited to -1 dBTP (ceiling -1.2 dB: margin for 16-bit rounding)
+  if (limit) {
+    // TRACE DC-BLOCK-01: the live limiter and safety clip leave a tiny offset on lopsided (distorted) waveforms (a recording:
+    // -0.00047, -67 dBFS). Removing it live, after the clip, would push peaks past the clip; here the limiter runs after.
+    tplimit::dcBlock(x, (int)sr, 8.0);
+    tplimit::limit(x, (int)sr, -1.2);
+  }
+  // TRACE REC-FADE-01: a recording starts and stops wherever the music is, so its first and last samples could be loud
+  // (a pop when the file is played). It fades in over 5 ms and out over 20 ms.
+  const size_t fin = std::min(frames / 2, (size_t)(sr * 0.005)), fout = std::min(frames / 2, (size_t)(sr * 0.020));
+  for (size_t fr = 0; fr < frames; fr++) {
+    float g = 1.f;
+    if (fr < fin) g = (float)fr / (float)fin;
+    if (frames - 1 - fr < fout) g = std::min(g, (float)(frames - 1 - fr) / (float)fout);
+    if (g < 1.f) { x[2 * fr] *= g; x[2 * fr + 1] *= g; }
+  }
   std::vector<unsigned char> wav(44 + total * 2);
   auto put32 = [&](size_t o, uint32_t v) { for (int i = 0; i < 4; i++) wav[o + i] = (v >> (8 * i)) & 255; };
   auto put16 = [&](size_t o, uint16_t v) { wav[o] = v & 255; wav[o + 1] = v >> 8; };
@@ -822,21 +843,10 @@ std::string Engine::recordingWav(int id) {
   put32(16, 16); put16(20, 1); put16(22, 2); put32(24, (uint32_t)sr); put32(28, (uint32_t)sr * 4); put16(32, 4); put16(34, 16);
   std::memcpy(&wav[36], "data", 4); put32(40, (uint32_t)(total * 2));
   size_t o = 44;
-  // TRACE REC-FADE-01: a recording starts and stops wherever the music is, so its first and last samples could be loud
-  // (a pop when the file is played). It now fades in over 5 ms and out over 20 ms.
-  const size_t frames = total / 2, fin = std::min(frames / 2, (size_t)(sr * 0.005)), fout = std::min(frames / 2, (size_t)(sr * 0.020));
-  size_t idx = 0;
-  for (size_t i = 0; i < r->chunks.size(); i++) {
-    size_t n = (i + 1 == r->chunks.size()) ? r->used : RecNode::CH;
-    for (size_t k = 0; k < n; k++, idx++) {
-      const size_t fr = idx / 2;
-      float g = 1.f;
-      if (fr < fin) g = (float)fr / (float)fin;
-      if (frames - 1 - fr < fout) g = std::min(g, (float)(frames - 1 - fr) / (float)fout);
-      float v = std::max(-1.f, std::min(1.f, r->chunks[i][k] * g));
-      int16_t s = (int16_t)std::lrint(v * 32767);
-      wav[o++] = s & 255; wav[o++] = (s >> 8) & 255;
-    }
+  for (size_t k = 0; k < total; k++) {
+    float v = std::max(-1.f, std::min(1.f, x[k]));
+    int16_t q = (int16_t)std::lrint(v * 32767);
+    wav[o++] = q & 255; wav[o++] = (q >> 8) & 255;
   }
   return b64encode(wav.data(), wav.size());
 }

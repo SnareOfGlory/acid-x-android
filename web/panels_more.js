@@ -310,15 +310,18 @@
   N.enhFeel = f => { ENH.feel = f; enhLive(); };
   function jamseg() {
     const items = [], p = APP.state.patterns[APP.state.currentPattern], hasMo = !!(p.motion || p.motion2 || p.dmotion);
-    items.push(B([0, 0, 2, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
-    items.push(B([2, 0, 2.2, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
-    items.push(B([4.2, 0, 2.6, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
+    items.push(B([0, 0, 1.9, 1], 'SOUND', '@jam:sound', { on: UI.jam === 'sound', style: 'chip' }));
+    items.push(B([1.9, 0, 2.1, 1], 'ENHANCE', '@jam:enh', { on: UI.jam === 'enh', style: 'chip' }));
+    items.push(B([4, 0, 2.5, 1], DOCK.motionRec ? '● MOTION ON' : '● MOTION', 'NATIVE.motionRec()', { on: !!DOCK.motionRec, hue: RED, style: 'chip', sub: DOCK.motionRec ? 'move a knob' : '' }));
     // TRACE TEMP-01: SNAP keeps the loop and its sound; BACK returns to it on the next bar
-    items.push(B([9, 0, 1.5, 1], 'SNAP', 'tempSave()', { style: 'chip', on: !!TEMP.snap, sub: TEMP.snap ? 'kept' : '' }));
-    items.push(B([10.5, 0, 1.5, 1], 'BACK', 'tempBack()', { style: 'chip', dim: !TEMP.snap, blink: TEMP.pending, sub: TEMP.pending ? 'next bar' : '' }));
+    items.push(B([8.6, 0, 1.4, 1], 'SNAP', 'tempSave()', { style: 'chip', on: !!TEMP.snap, sub: TEMP.snap ? 'kept' : '' }));
+    items.push(B([10, 0, 1.4, 1], 'BACK', 'tempBack()', { style: 'chip', dim: !TEMP.snap, blink: TEMP.pending, sub: TEMP.pending ? 'next bar' : '' }));
     const ln = APP.runtime.editStep.track, lnMo = hasMotion(ln);   // TRACE MOTION-03: CLEAR is per lane (the selected one); hold = every lane
-    items.push(B([6.8, 0, 2.2, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
-    return { cols: 12, rows: [0], items };
+    items.push(B([6.5, 0, 2.1, 1], 'CLEAR ' + (DOCK_NAMES[ln] || ln).toUpperCase(), 'NATIVE.motionClearT(' + q(ln) + ')', { style: 'chip', dim: !lnMo, sub: hasMo ? 'hold = all' : '', hold: 'NATIVE.motionClear()' }));
+    // TRACE FX-BADGE-01: one tap takes every echo and space to 0 (DRY ALL); lit while any lane is wet, amber when one is over 50
+    { const w = wetLevels(), vals = Object.values(w), nWet = vals.filter(v => v[0] > 0 || v[1] > 0).length, hot = vals.some(v => v[0] > 50 || v[1] > 50);
+      items.push(B([11.4, 0, 1.6, 1], 'DRY', 'NATIVE.dryAll()', { style: 'chip', on: nWet > 0, hue: hot ? '#ffb347' : ACID, sub: nWet ? nWet + ' WET' : 'all dry', fast: true })); }
+    return { cols: 13, rows: [0], items };
   }
   function enh() {
     const p = APP.state.patterns[APP.state.currentPattern], lane = APP.runtime.editStep.track, all = ENH.target === 'all', items = [];

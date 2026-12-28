@@ -355,7 +355,7 @@
         const map = { master: 'stemMaster', bass: 'stemBass', drum: 'stemDrum', fx: 'stemFxWet' }, out = {};
         for (const [k, nk] of Object.entries(map)) {
           const n = this.nodes[nk];
-          let s = ''; try { s = n ? B.recWav(n._id) : ''; } catch {}
+          let s = ''; try { s = n ? B.recWav(n._id, k === 'master' ? 1 : 0) : ''; } catch {}   // TRACE TP-EXPORT-01: the master is true-peak limited
           out[k] = s ? new Blob([unb64(s, Uint8Array)], { type: 'audio/wav' }) : null;
         }
         this.recorded = out;

@@ -22,7 +22,7 @@ struct Bridge {  // what the page's AcidNative object does
   virtual void resume() = 0;
   virtual void suspend() = 0;
   virtual std::string analyser(int id, int kind) = 0;
-  virtual std::string recWav(int id) = 0;
+  virtual std::string recWav(int id, bool limit) = 0;
   virtual bool saveFile(const std::string& name, const std::string& mime, const std::string& b64) = 0;
   virtual std::string midiList() { return "[]"; }
   virtual double nowMs() = 0;                          // performance.now()

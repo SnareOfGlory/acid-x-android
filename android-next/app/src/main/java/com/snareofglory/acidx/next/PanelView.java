@@ -568,6 +568,13 @@ final class PanelView extends View {
             case "btn": {
                 pressed.add(t.key);
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                // TRACE MS-EXCL-01: "fast" buttons (mute, solo, DRY) fire the moment the finger lands: a slide or a scroll can't eat the tap
+                if (it.optBoolean("fast")) {
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                    t.holdDone = true;
+                    fire(it.optString("tap"));
+                    break;
+                }
                 String hold = it.optString("hold", "");
                 if (!hold.isEmpty()) {
                     t.hold = () -> { t.holdDone = true; pressed.remove(t.key); performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); fire(hold); invalidate(); };

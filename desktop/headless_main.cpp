@@ -47,8 +47,20 @@ struct SimBridge : acid::Bridge {
   void resume() override { running = true; }
   void suspend() override { running = false; }
   std::string analyser(int, int) override { return ""; }
-  std::string recWav(int id) override { return E ? E->recordingWav(id) : ""; }
-  bool saveFile(const std::string& n, const std::string&, const std::string& b64) override { std::fprintf(stderr, "[save] %s (%zu b64)\n", n.c_str(), b64.size()); return true; }
+  std::string recWav(int id, bool limit) override { return E ? E->recordingWav(id, limit) : ""; }
+  // SAVEDIR=dir: files the app saves (recordings, projects) are written there, for tests
+  bool saveFile(const std::string& n, const std::string&, const std::string& b64) override {
+    std::fprintf(stderr, "[save] %s (%zu b64)\n", n.c_str(), b64.size());
+    const char* dir = std::getenv("SAVEDIR");
+    if (!dir) return true;
+    static const std::string A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out; int val = 0, bits = -8;
+    size_t comma = b64.find(','), start = (b64.rfind("data:", 0) == 0 && comma != std::string::npos) ? comma + 1 : 0;
+    for (size_t i = start; i < b64.size(); i++) { size_t k = A.find(b64[i]); if (k == std::string::npos) continue; val = (val << 6) + (int)k; bits += 6; if (bits >= 0) { out.push_back(char((val >> bits) & 0xFF)); bits -= 8; } }
+    std::string path = std::string(dir) + "/" + n;
+    if (FILE* f = std::fopen(path.c_str(), "wb")) { std::fwrite(out.data(), 1, out.size(), f); std::fclose(f); }
+    return true;
+  }
   double nowMs() override { return vtMs; }
   void log_(int lv, const std::string& m) { std::fprintf(stderr, "%s %s\n", lv == 2 ? "[js:error]" : lv == 1 ? "[js:warn]" : "[js]", m.c_str()); }
   void log(int lv, const std::string& m) override { log_(lv, m); }

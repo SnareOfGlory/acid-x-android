@@ -30,6 +30,8 @@ final class JamView extends View {
     private final Paint ms = Ui.text(Ui.TEXT2, 10f, true), pageTxt = Ui.text(Ui.TEXT2, 10f, true), msBox = Ui.stroke(Ui.LINE2, Ui.dp(1));
     // TRACE PLOCK-02: the held step (amber frame) and what a step carries: locks (amber dot), probability (dimmer), ratchets (ticks)
     private final Paint holdBox = Ui.stroke(0xFFFFB347, Ui.dp(2.2f)), amber = Ui.fill(0xFFFFB347), tick = Ui.fill(0xCCFFFFFF);
+    // TRACE FX-BADGE-01: E / S badges on a lane that sends to the echo / reverb (amber over 50)
+    private final Paint badgeTxt = Ui.text(0xFF111111, 8f, true);
 
     // layout (px), computed in onSizeChanged
     private float headW, pageH, laneH, top, gap, stepW;
@@ -90,11 +92,25 @@ final class JamView extends View {
                 small.setColor(smp.isEmpty() ? hue : 0xFFFFFFFF);
                 c.drawText(smp.isEmpty() ? modelName(drm, models, t) + " ›" : "♪ " + (smp.length() > 9 ? smp.substring(0, 9) + "…" : smp) + " ›", Ui.dp(9), y0 + Ui.dp(31), small);
             }
-            // M / S
-            float mb = y1 - Ui.dp(4), mt = mb - Ui.dp(20);
+            // M / S: TRACE MS-EXCL-01: each fills its half of the header's lower part (was 28 x 20 dp)
+            float mt = msTop(y0, y1), mb = y1 - Ui.dp(1);
             boolean solo = solos != null && solos.optBoolean(t, false);
-            drawMs(c, Ui.dp(8), mt, Ui.dp(36), mb, "M", muted, Ui.RED);
-            drawMs(c, Ui.dp(40), mt, Ui.dp(68), mb, "S", solo, Ui.YELLOW);
+            drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", muted, Ui.RED);
+            drawMs(c, headW / 2f + Ui.dp(1), mt, headW - gap - Ui.dp(1), mb, "S", solo, Ui.YELLOW);
+            // TRACE FX-BADGE-01: E / S badges, top right of the header
+            JSONObject wetAll = jam.optJSONObject("wet");
+            JSONArray wt = wetAll == null ? null : wetAll.optJSONArray(t);
+            if (wt != null) {   // stacked on the header's right edge: E (echo) above S (space), clear of the name
+                float br = headW - gap - Ui.dp(2), bl = br - Ui.dp(12);
+                for (int k = 0; k < 2; k++) {
+                    int v = wt.optInt(k, 0);
+                    if (v <= 0) continue;
+                    float bt = y0 + Ui.dp(3) + k * Ui.dp(11);
+                    fill.setColor(v > 50 ? 0xFFFFB347 : Ui.alpha(hue, .85f));
+                    Ui.round(c, bl, bt, br, bt + Ui.dp(9.5f), Ui.dp(3), fill);
+                    Ui.center(c, k == 0 ? "E" : "S", (bl + br) / 2f, bt + Ui.dp(4.75f), badgeTxt);
+                }
+            }
             // steps
             JSONArray lane = lanes == null ? null : lanes.optJSONArray(t);
             JSONArray lab = labels == null ? null : labels.optJSONArray(t);
@@ -161,6 +177,20 @@ final class JamView extends View {
         host.action("NATIVE.stepHold(" + Core.s(t) + "," + st[1] + ")");
     }
 
+    /** where a lane header's M / S row starts: its lower half, at least 26 dp, at most 44 dp tall */
+    private float msTop(float y0, float y1) { return y1 - Math.max(Ui.dp(26), Math.min(Ui.dp(44), (y1 - y0) * .5f)); }
+    /** "M" or "S" if x, y is on a lane header's M / S row, else null */
+    private String msAt(float x, float y) {
+        if (jam == null || y < top || x >= headW) return null;
+        int li = (int) ((y - top) / laneH);
+        if (li < 0 || li > 5) return null;
+        float y0 = top + li * laneH, y1 = y0 + laneH - gap;
+        if (y < msTop(y0, y1) || y > y0 + laneH) return null;
+        return x < headW / 2f ? "M" : "S";
+    }
+    // TRACE FX-BADGE-01: double-tap a lane's badge corner = that lane dry
+    private long badgeTapAt; private int badgeLane = -1;
+
     private float[] keyBox() { float r = getWidth() - Ui.dp(46); return new float[]{r - Ui.dp(96), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private float[] diceBox() { float r = getWidth() - Ui.dp(2); return new float[]{r - Ui.dp(44), Ui.dp(2), r, pageH - Ui.dp(2)}; }
     private static boolean in(float[] b, float x, float y) { return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] + Ui.dp(4); }
@@ -171,6 +201,14 @@ final class JamView extends View {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX(); downY = e.getY(); downAt = e.getEventTime(); longFired = false;
+                { String ms = msAt(downX, downY);   // TRACE MS-EXCL-01: mute / solo act on press-down
+                  if (ms != null) {
+                      int li = (int) ((downY - top) / laneH);
+                      longFired = true;   // so the release is not a second tap
+                      performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+                      host.action((ms.equals("M") ? "NATIVE.mute(" : "NATIVE.solo(") + Core.s(Ui.TRACKS[li]) + ")");
+                      return true;
+                  } }
                 if (stepAt(downX, downY) != null) postDelayed(longPress, 350);
                 else if (in(diceBox(), downX, downY)) postDelayed(diceLong, 450);
                 return true;
@@ -207,9 +245,13 @@ final class JamView extends View {
         String t = Ui.TRACKS[li];
         float y0 = top + li * laneH, y1 = y0 + laneH - gap;
         if (x < headW) {
-            if (y > y1 - Ui.dp(26)) {
-                if (x < Ui.dp(38)) host.action("NATIVE.mute(" + Core.s(t) + ")");
-                else host.action("NATIVE.solo(" + Core.s(t) + ")");
+            if (x > headW - Ui.dp(22) && y < y0 + Ui.dp(26)) {   // TRACE FX-BADGE-01: the badge corner; a second tap within 0.35 s = lane dry
+                long nowT = android.os.SystemClock.uptimeMillis();
+                if (badgeLane == li && nowT - badgeTapAt < 350) { badgeLane = -1; host.action("NATIVE.dryTrack(" + Core.s(t) + ")"); return; }
+                badgeLane = li; badgeTapAt = nowT;
+                host.selectLane(t);
+            } else if (y >= msTop(y0, y1)) {
+                return;   // M / S already acted on press-down
             } else if (Ui.isDrum(t) && y > y0 + Ui.dp(20)) {
                 if (!sampleName(t).isEmpty()) host.local("sheet:samples");   // SAMPLE-CLEAR-01: on a sample: where it is cleared
                 else if (t.equals("kick")) host.local("sheet:kicks");   // sixteen kicks: pick from a sheet, not by stepping

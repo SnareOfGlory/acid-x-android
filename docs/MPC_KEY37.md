@@ -333,3 +333,19 @@ Checked against the code and against renders from the engine itself (the analyse
   held silence and CRUSH STUTTER's quantized quiet parts are exact zeros by design (Gemini's own data: 0 hard-edge dropouts).
   Sidechain and offbeat hats explain the sub/high anti-correlation. Mix near-mono (L/R 0.996): instruments and echo are mono,
   reverb is stereo — a design choice, not a fault.
+
+## Build 36 — #2 / #3 finished, true-peak safe recordings
+
+- **FX-BADGE-01.** JAM lanes show E (echo) and S (space) badges while the lane sends anything (its own sends, the 303 ECHO /
+  SPACE knobs for both TB lines, 100 while a throw is held); amber over 50. Double-tap a lane's badge corner = that lane dry
+  (`NATIVE.dryTrack`). A DRY chip on the JAM row (one tap = DRY ALL) is lit while anything is wet: "n WET", amber over 50.
+- **MS-EXCL-01 (cont.).** Mute / solo fire on press-down everywhere on the phone (PanelView `fast` buttons; JamView acts on
+  ACTION_DOWN), so a drag or a scroll can't swallow the tap. MIX: M / S 52 dp rows (48 dp buttons). JAM lane headers: M and S
+  each take half the header's lower part (36 dp wide, 26–44 dp tall, was 28 x 20 dp); the lanes are 45–70 dp tall depending
+  on the phone, so two 48 x 48 buttons per lane do not fit without narrowing the steps.
+- **TP-EXPORT-01 / DC-BLOCK-01.** The master recording (REC) is DC-blocked (8 Hz) and true-peak limited (4x, 32-tap
+  windowed-sinc detection, 2 ms look-ahead, 80 ms release, ceiling -1.2 dB). His 7.5 min recording: +2.53 → −1.01 dBTP,
+  DC −0.00047 → −0.00006, RMS −0.7 dB, 1.7 s of processing on a desktop core. Live play is unchanged (no added latency).
+  A live DC blocker was tried and dropped: after the safety clip it pushed peaks to 1.0; before the limiter it removed only
+  ~40% (the limiter and clip make most of the offset).
+- desktop/headless: SAVEDIR=dir writes the files the app saves (recordings), for tests.

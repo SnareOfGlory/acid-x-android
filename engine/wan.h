@@ -157,7 +157,7 @@ struct Engine {
   bool direct = false;  // offline replay: apply immediately
   void gcSweep();
   Node* create(int id, const std::string& type, const Json& opts);
-  std::string recordingWav(int id);
+  std::string recordingWav(int id, bool limit = false);   // limit: true-peak limit (the master recording; TRACE TP-EXPORT-01)
 };
 
 double now(Engine& E);

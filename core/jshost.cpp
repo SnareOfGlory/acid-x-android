@@ -45,7 +45,7 @@ static JSValue n_info(JSContext* c, JSValueConst, int, JSValueConst*) { return j
 static JSValue n_resume(JSContext* c, JSValueConst, int, JSValueConst*) { B(c)->resume(); return JS_UNDEFINED; }
 static JSValue n_suspend(JSContext* c, JSValueConst, int, JSValueConst*) { B(c)->suspend(); return JS_UNDEFINED; }
 static JSValue n_analyser(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { return jstr(c, B(c)->analyser(iarg(c, argc, argv, 0), iarg(c, argc, argv, 1))); }
-static JSValue n_recWav(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { return jstr(c, B(c)->recWav(iarg(c, argc, argv, 0))); }
+static JSValue n_recWav(JSContext* c, JSValueConst, int argc, JSValueConst* argv) { return jstr(c, B(c)->recWav(iarg(c, argc, argv, 0), argc > 1 && iarg(c, argc, argv, 1) != 0)); }
 static JSValue n_save(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
   return JS_NewBool(c, B(c)->saveFile(arg(c, argc, argv, 0), arg(c, argc, argv, 1), arg(c, argc, argv, 2)));
 }
@@ -130,7 +130,7 @@ void JsHost::install() {
   JSValue n = JS_NewObject(ctx_);
   fn(ctx_, n, "open", n_open, 1); fn(ctx_, n, "cmd", n_cmd, 1); fn(ctx_, n, "info", n_info, 0);
   fn(ctx_, n, "resume", n_resume, 0); fn(ctx_, n, "suspend", n_suspend, 0); fn(ctx_, n, "analyser", n_analyser, 2);
-  fn(ctx_, n, "recWav", n_recWav, 1); fn(ctx_, n, "saveFile", n_save, 3); fn(ctx_, n, "midiList", n_midi, 0);
+  fn(ctx_, n, "recWav", n_recWav, 2); fn(ctx_, n, "saveFile", n_save, 3); fn(ctx_, n, "midiList", n_midi, 0);
   JS_SetPropertyStr(ctx_, g, "AcidNative", n);
   JS_FreeValue(ctx_, g);
 }

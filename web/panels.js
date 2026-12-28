@@ -167,8 +167,9 @@
   }
   function mixMS(t, r1, r2) {
     const r = APP.runtime, pm = r.pendingMix, S = APP.state, mPend = pm && t in pm.mutes, sPend = pm && t in pm.solos;
-    return [B(r1, 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED }),
-      B(r2, 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL })];
+    // TRACE MS-EXCL-01: fast = fires the moment the finger lands (no lost taps from a drag or a scroll taking over)
+    return [B(r1, 'M', 'NATIVE.mute(' + q(t) + ')', { on: mPend ? pm.mutes[t] : !!S.mutes[t], blink: mPend, hue: RED, fast: true }),
+      B(r2, 'S', 'NATIVE.solo(' + q(t) + ')', { on: sPend ? pm.solos[t] : !!S.solos[t], blink: sPend, hue: YEL, fast: true })];
   }
   function mixMaster(r) {
     const vol = APP.state.params.fx.vol;
@@ -190,7 +191,7 @@
     items.push(B([0, 5, 5, 1], 'ALL VALUES · ' + mixTotal() + ' CHANGED', '@sheet:mixoverview', { style: 'chip', hue: ACID }));
     items.push(B([5, 5, 5, 1], levelingLabel(), 'NATIVE.mixLevelToggle()', { style: 'chip', on: UI.mixLevelMode !== 'classic' }));
     items.push(B([10, 5, 4, 1], 'DRY ALL', 'NATIVE.dryAll()', { style: 'chip' }));
-    return { cols: 14, rows: [22, 42, 0, 46, 46, 34], flex: 140, items, hint: 'Faders here are LEVEL. Tap a name for its pan, tone, filter, drive, echo, space, decay and pitch.' };
+    return { cols: 14, rows: [22, 42, 0, 52, 52, 34], flex: 130, items, hint: 'Faders here are LEVEL. Tap a name for its pan, tone, filter, drive, echo, space, decay and pitch.' };
   }
   // one instrument open; the others faded along the top
   function mixChannel(sel) {
@@ -219,7 +220,7 @@
       items.push({ t: 'pad', r: [c, 3, 3, 1], label: l, hue: hue(sel), latch: true, style: 'small', down: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',true)', up: 'NATIVE.throwSend(' + q(sel) + ',' + q(k) + ',false)' });
     const n = mixChCount(sel);
     items.push(B([10, 3, 4, 1], 'HOLD RESET ' + (sel === 'bass' ? '303' : sel === 'acid2' ? 'TB 2' : mixName(sel)), '', { hold: 'NATIVE.mixResetCh(' + q(sel) + ')', hue: RED, style: 'chip', dim: !n }));
-    return { cols: 14, rows: [44, 0, 0, 48], flex: 115, items, hint: mixName(sel) + (n ? ' · ' + n + ' CHANGED' : '') + ' · double-tap a fader = default · faded names switch instrument' };
+    return { cols: 14, rows: [44, 0, 0, 52], flex: 112, items, hint: mixName(sel) + (n ? ' · ' + n + ' CHANGED' : '') + ' · double-tap a fader = default · faded names switch instrument' };
   }
   function mix() {
     const sel = UI.mixSel;
@@ -633,6 +634,13 @@
     },
     throwSend(t, k, on) { if (on) run(async () => { await ensureAudio(); engine.throwSend(t, k, true); })(); else if (engine.ctx) engine.throwSend(t, k, false); },
     muteSync() { MOM.sync = !MOM.sync; lset('acidx.muteSync', MOM.sync ? '1' : '0'); if (!MOM.sync && typeof momentFlushMix === 'function') momentFlushMix(); },
+    // TRACE FX-BADGE-01: one lane dry (double-tap its E S badge on the JAM grid); a TB line also takes the 303 ECHO / SPACE knobs to 0
+    dryTrack(t) {
+      const m = activeMix(); if (!m[t]) return; m[t].echo = 0; m[t].space = 0;
+      if (t === 'bass' || t === 'acid2') { const fx = APP.state.params.fx; fx.delay = 0; fx.verb = 0; }
+      for (const k of ['echo', 'space']) if ((engine.throws || {})[t + ':' + k]) engine.throwSend(t, k, false);
+      engine.applyMixer && engine.applyMixer(); engine.updateParams && engine.updateParams(); commit(false); toast((DOCK_NAMES[t] || t).toUpperCase() + ' DRY · UNDO BRINGS IT BACK');
+    },
     // TRACE DRY-ALL-02: also the 303 ECHO / 303 SPACE knobs and any throw still held or latched, so one tap really is dry
     dryAll() {
       const m = activeMix(); for (const t of TRACKS) { m[t].echo = 0; m[t].space = 0; }

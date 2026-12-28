@@ -320,7 +320,7 @@ class DeviceBridge : public acid::Bridge {
     auto it = e->nodes.find(id);
     return it == e->nodes.end() ? "" : wan::analyserData(it->second, kind);
   }
-  std::string recWav(int id) override { wan::Engine* e = gAudio.engine.load(); return e ? e->recordingWav(id) : ""; }
+  std::string recWav(int id, bool limit) override { wan::Engine* e = gAudio.engine.load(); return e ? e->recordingWav(id, limit) : ""; }
   bool saveFile(const std::string& name, const std::string& mime, const std::string& b64) override {
     JNIEnv* env = nullptr;
     if (!gVm || gVm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK || !gCore) return false;
