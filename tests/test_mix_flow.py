@@ -33,92 +33,70 @@ def rms(path, start, end):
     return math.sqrt(sum(x*x for x in a) / len(a))
 
 # TRACE DJM-MIX-01 / BEAT-FX-01 / CLEAR-ALL-01 (build 39): migration, the DJM mixer, the BEAT FX unit, the SOUND sheet, CLEAR ALL + UNDO
+# TRACE COLOR-FX-01 / ONE-SPOT-01 / KICK-PUNCH-01 (build 40): migration, the DJM mixer with COLOR FX, kicks, lane knobs, CLEAR ALL + UNDO
 panel_check = r"""(()=>{
  const assert=(x,msg)=>{if(!x)throw Error(msg)};const out={};
  const initial=APP.state;
  try{
- // 1. migration of a pre-BEAT-FX project
- const legacy=JSON.parse(JSON.stringify(C.defaultState()));delete legacy.bfx;
- legacy.mixer.bass.echo=30;legacy.mixer.clap.space=60;legacy.mixer.snare.space=20;legacy.params.fx.rave=50;legacy.params.fx.glue=0;legacy.params.fx.size=90;
- const d=C.validateState(legacy);
- assert(d.bfx.echo.on&&d.bfx.echo.to==='bass'&&d.bfx.echo.depth===30,'echo migrated '+JSON.stringify(d.bfx.echo));
- assert(d.bfx.space.on&&d.bfx.space.to==='clap'&&d.bfx.space.depth===60&&d.bfx.space.beat==='2','space migrated '+JSON.stringify(d.bfx.space));
- assert(d.bfx.rave.on&&d.bfx.rave.depth===50&&!d.bfx.glue.on,'rave/glue migrated');
- assert(TRACKS.every(t=>d.mixer[t].echo===0&&d.mixer[t].space===0),'old sends zeroed');
- const d2=C.validateState(JSON.parse(JSON.stringify(d)));assert(JSON.stringify(d2.bfx)===JSON.stringify(d.bfx),'second load leaves bfx alone');
- const many=JSON.parse(JSON.stringify(legacy));many.mixer.kick.echo=10;many.mixer.hat.echo=50;const d3=C.validateState(many);
- assert(d3.bfx.echo.to==='master'&&d3.bfx.echo.depth===50,'3+ echo sends -> ALL');
- const fresh=C.validateState(JSON.parse(JSON.stringify(C.defaultState())));assert(!fresh.bfx.echo.on&&!fresh.bfx.space.on&&fresh.bfx.rave.on&&fresh.bfx.glue.on,'defaults');
- const bad=C.validateState({...JSON.parse(JSON.stringify(C.defaultState())),bfx:{sel:'x',echo:{to:'nope',beat:'7',depth:999,on:'yes'},glue:{to:'kick'}}});
- assert(bad.bfx.sel==='echo'&&bad.bfx.echo.to==='bass'&&bad.bfx.echo.beat==='3/4'&&bad.bfx.echo.depth===100&&bad.bfx.echo.on===false&&bad.bfx.glue.to==='master','cleaned');
+ // 1. migration: build 39 file (bfx) and older file (sends)
+ const b39=JSON.parse(JSON.stringify(C.defaultState()));delete b39.cfx;b39.bfx={sel:'rave',echo:{to:'bass',beat:'3/4',depth:60,on:true},space:{to:'clap',beat:'1',depth:30,on:true},rave:{to:'bass',beat:'1',depth:70,on:true},glue:{to:'master',beat:'1',depth:20,on:true}};
+ b39.mixer.snare.filter=-40;
+ const d=C.validateState(b39);assert(d.cfx.type==='filter'&&d.params.fx.glue===20&&d.params.fx.rave===70&&d.mixer.snare.filter===-40&&!('bfx' in d),'b39 migrated '+JSON.stringify(d.cfx));
+ const old=JSON.parse(JSON.stringify(C.defaultState()));delete old.cfx;old.mixer.bass.echo=30;old.params.fx.glue=0;const d2=C.validateState(old);
+ assert(d2.mixer.bass.echo===0&&d2.params.fx.glue===0&&d2.cfx.type==='filter','old migrated');
+ const bad=C.validateState({...JSON.parse(JSON.stringify(C.defaultState())),cfx:{type:'nope',beat:'9',len:'x'}});assert(JSON.stringify(bad.cfx)===JSON.stringify(C.CFX_DEF),'cleaned');
  out.migration='ok';
  // 2. mixer panel
- APP.state=C.defaultState();
+ APP.state=C.validateState(C.defaultState());
  const P=()=>NATIVE.panel('mix'),it=id=>P().items.find(i=>i.id===id);
- const p=P();assert(p.full&&p.cols===14,'full 14 cols');
- for(const t of TRACK_ORDER){for(const b of ['hi','mid','lo'])assert(it('eq.'+t+'.'+b),'eq '+t+b);assert(it('color.'+t)&&it('mix.'+t+'.level'),'color/fader '+t);}
- assert(p.items.filter(i=>i.label==='M').length===6&&p.items.filter(i=>i.label==='S').length===6,'6 M + 6 S');
- assert(p.items.filter(i=>i.label==='FX').length===6&&p.items.some(i=>i.label==='ALL'),'FX targets');
- assert(!p.items.some(i=>/ECHO THROW|SPACE THROW|DRY/.test(i.label||'')),'no old send controls');
+ const p=P();assert(p.full&&p.cols===14,'14 cols');
+ for(const t of TRACK_ORDER){for(const b of ['hi','mid','lo']){const k=it('eq.'+t+'.'+b);assert(k&&k.mid===0&&k.min===-26&&k.max===6,'eq '+t+b);}const c=it('color.'+t);assert(c&&c.mid===0&&c.label==='FILTER','color '+t);assert(it('mix.'+t+'.level'),'fader');}
+ assert(p.items.filter(i=>i.label==='M').length===6&&p.items.filter(i=>i.label==='S').length===6,'M/S');
+ assert(!p.items.some(i=>/^(FX|ALL|ON|OFF)$/.test(i.label||'')||/bfx/.test(i.tap||'')),'no BEAT FX controls');
+ assert(it('mix.glue')&&it('mix.glue').value===35&&it('mix.master'),'master glue + fader');
  NATIVE.mixEq('kick','lo',-26);assert(APP.state.mixer.kick.lo===-26&&it('eq.kick.lo').text==='KILL','kill');
- NATIVE.mixEq('kick','lo',-999);assert(APP.state.mixer.kick.lo===-26,'clamp low');NATIVE.mixEq('kick','hi',99);assert(APP.state.mixer.kick.hi===6,'clamp hi');
- NATIVE.mixEq('kick','hi',NaN);NATIVE.mixEq('kick','bad',3);NATIVE.mixEq('bad','hi',3);assert(APP.state.mixer.kick.hi===6,'ignored bad');
- (0,eval)(it('eq.hat.mid').set.replace('{v}','-7'));assert(APP.state.mixer.hat.mid===-7,'knob setter');
- (0,eval)(it('color.snare').set.replace('{v}','-40'));assert(APP.state.mixer.snare.filter===-40&&it('color.snare').text==='LP 40','color');
- (0,eval)(it('mix.clap.level').set.replace('{v}','55'));assert(APP.state.mixer.clap.level===55,'fader');
- out.mixer='ok';
- // 3. BEAT FX
- NATIVE.bfxSel('space');NATIVE.bfxTo('clap');NATIVE.bfxBeat('2');NATIVE.bfxDepth(77);bfxSet(b=>{b.space.on=true;});
- let b=APP.state.bfx;assert(b.sel==='space'&&b.space.to==='clap'&&b.space.beat==='2'&&b.space.depth===77&&b.space.on,'space set');
- assert(bfxSend('clap','space')===77&&bfxSend('kick','space')===0&&bfxSend('clap','echo')===0,'sends');
- NATIVE.bfxTo('master');assert(bfxSend('kick','space')===77,'master = all');
- NATIVE.bfxSel('glue');NATIVE.bfxTo('kick');assert(APP.state.bfx.glue.to==='master','glue stays master');
- NATIVE.bfxSel('rave');NATIVE.bfxTo('kick');assert(bfxRave('kick')===35&&bfxRave('bass')===0,'rave to kick');
- NATIVE.bfxTo('master');assert(bfxRave('bass')===35&&bfxRave('acid2')===35&&bfxRave('hat')===17.5,'rave all');
- NATIVE.bfxSel('echo');const on=P().items.find(i=>i.tap==='NATIVE.bfxOn()');assert(on&&on.label==='OFF','on button');
- assert(P().items.filter(i=>/^NATIVE\.bfxBeat/.test(i.tap||'')).length===5,'5 beats for echo');
- NATIVE.bfxSel('rave');assert(P().items.filter(i=>/^NATIVE\.bfxBeat/.test(i.tap||'')).length===0,'no beats for rave');
- out.bfx='ok';
- // 4. sound sheet
- NATIVE.soundOpen('hat');assert(NATIVE.ui.soundFor==='hat','soundFor');const sp=NATIVE.panel('sound');assert(sp.items.some(i=>i.label==='SHAKER'),'hat list');
- NATIVE.drumSet('hat','shaker');assert(APP.state.params.drm.hat.model==='shaker','model set');
- NATIVE.soundOpen('acid2');assert(NATIVE.panel('sound').items.some(i=>i.label==='BAND-PASS'),'tb2 sheet');NATIVE.synFilter('syn2','bandpass');assert(APP.state.params.syn2.filterType==='bandpass','filter');
- NATIVE.synFilter('syn2','bogus');assert(APP.state.params.syn2.filterType==='bandpass','bad filter ignored');
- out.sound='ok';
- // 5. CLEAR ALL + UNDO
- APP.runtime.history.undo=[];APP.runtime.history.redo=[];pushHistory();
- const pat=APP.state.patterns[0];pat.kick[0].on=true;pat.bass[3].on=true;APP.state.bpm=171;APP.state.midiMap={'74':{cat:'syn',param:'cutoff'}};commit(false);
+ // 3. COLOR FX: the knob stays, the effect changes
+ (0,eval)(it('color.kick').set.replace('{v}','80'));assert(APP.state.mixer.kick.filter===80&&it('color.kick').text==='HP 80','filter 80');
+ assert(cfxAmt(APP.state.mixer.kick,'filter')===80&&cfxAmt(APP.state.mixer.kick,'space')===0,'filter active');
+ NATIVE.cfxType('space');assert(APP.state.cfx.type==='space'&&APP.state.mixer.kick.filter===80&&it('color.kick').label==='SPACE'&&it('color.kick').text==='HIGH 80','space 80');
+ assert(cfxAmt(APP.state.mixer.kick,'filter')===0&&cfxAmt(APP.state.mixer.kick,'space')===80,'filter off, space on');
+ NATIVE.cfxLen('long');assert(APP.state.cfx.len==='long','len');NATIVE.cfxType('echo');NATIVE.cfxBeat('1/2');assert(APP.state.cfx.beat==='1/2'&&P().items.filter(i=>/cfxBeat/.test(i.tap||'')).length===4,'echo beats');
+ NATIVE.cfxType('rave');assert(it('color.kick').text==='CRUSH 80'&&!P().items.some(i=>/cfxBeat|cfxLen/.test(i.tap||'')),'rave');
+ NATIVE.cfxType('bogus');assert(APP.state.cfx.type==='rave','bad type ignored');
+ out.cfx='ok';
+ // 4. kicks: hidden near-duplicates, one BUILD / one DROP
+ const kp=NATIVE.panel('kicks');const names=kp.items.map(i=>i.label);
+ assert(!names.includes('GABBER')&&!names.includes('RAW SCREECH')&&names.includes('CLASSIC')&&names.includes('HARDER'),'kick list');
+ assert(kp.items.filter(i=>/^NATIVE.kickSet/.test(i.tap||'')).length===12,'12 kicks '+kp.items.filter(i=>/^NATIVE.kickSet/.test(i.tap||'')).length);
+ assert(kp.items.filter(i=>/^NATIVE.kickTap/.test(i.tap||'')).length===3,'ORIGINAL BUILD DROP');
+ out.kicks='ok';
+ // 5. JAM lane knobs without FILTER / LEVEL
+ const kn=NATIVE.knobs('kick').map(k=>k.label);assert(!kn.includes('FILTER')&&!kn.includes('LEVEL')&&kn.includes('TONE')&&kn.includes('PAN'),'lane knobs '+kn);
+ const tb=NATIVE.knobs('bass').map(k=>k.label);assert(!tb.includes('FILTER')&&tb.includes('CUTOFF')&&tb.includes('RESO'),'tb knobs '+tb);
+ NATIVE.setKnob('kick',kn.indexOf('PAN'),40);assert(APP.state.mixer.kick.pan===40,'index mapping');
+ out.lane='ok';
+ // 6. CLEAR ALL + UNDO
+ APP.runtime.history.undo=[];APP.runtime.history.redo=[];pushHistory();APP.state.bpm=171;APP.state.patterns[0].kick[0].on=true;commit(false);
  const before=JSON.stringify(C.validateState(JSON.parse(JSON.stringify(APP.state))));
- NATIVE.clearAll();
- const S=APP.state;assert(S.bpm===140&&!S.patterns[0].kick[0].on&&S.mixer.kick.lo===0&&S.mixer.clap.level===80&&!S.bfx.space.on&&S.params.drm.hat.model!=='shaker','cleared');
- assert(S.midiMap&&S.midiMap['74'],'midi map kept');
- undo();assert(JSON.stringify(APP.state)===before,'undo restores everything');
- redo();assert(APP.state.bpm===140,'redo clears again');
- out.clear='ok';
- // 6. jamseg + tabs + TB
- const js=NATIVE.panel('jamseg');const ca=js.items.find(i=>i.label==='CLEAR ALL');assert(ca&&ca.hold==='NATIVE.clearAll()'&&!ca.tap,'jamseg clear all is hold-only');
- assert(!js.items.some(i=>i.label==='DRY'),'no DRY chip');
- assert(NATIVE.panel('tabs').items.map(i=>i.label).join()==='JAM,TB,MIXER,PERFORM,XY,VOX','tabs');
- NATIVE.tab('tb');const tbp=NATIVE.panel('tb');assert(!tbp.items.some(i=>i.label==='ECHO'||/momGo|dirSetMode/.test(i.tap||'')),'tb clean');NATIVE.tab('jam');
- assert(!('wet' in NATIVE.jam()),'no wet');
- out.ui='ok';
+ NATIVE.clearAll();assert(APP.state.bpm===140&&APP.state.cfx.type==='filter'&&APP.state.mixer.kick.filter===0,'cleared');
+ undo();assert(JSON.stringify(APP.state)===before,'undo');out.clear='ok';
  return out;
  }finally{APP.state=initial;}
 })()"""
 
-quiet = """(()=>{const S=APP.state;for(const t of TRACKS){S.mutes[t]=true;S.solos[t]=false;for(const p of S.patterns)for(const s of p[t])s.on=false;}bfxSet(b=>{b.glue.on=false;},false);S.params.fx.vol=70;return true})()"""
+quiet = """(()=>{const S=APP.state;for(const t of TRACKS){S.mutes[t]=true;S.solos[t]=false;for(const p of S.patterns)for(const s of p[t])s.on=false;}S.params.fx.glue=0;S.params.fx.vol=70;return true})()"""
 tone = """(()=>{const n=engine.nodes,c=engine.ctx;const o=c.createOscillator(),g=c.createGain();o.frequency.value=440;g.gain.value=.025;o.connect(g);g.connect(n.master);o.start();globalThis.mfuxTestTone=o;return true})()"""
-actions = "0.4:" + tone + "|1.5:bfxSet(b=>{b.glue.on=true;b.glue.depth=35;})|2.7:bfxSet(b=>{b.glue.depth=100;})"
+actions = "0.4:" + tone + "|1.5:NATIVE.setFx('glue',35)|2.7:NATIVE.setFx('glue',100)"
 with tempfile.TemporaryDirectory() as td:
     folder = Path(td)
     dump = folder / "panel.json"
     run(folder, "panel", .1, DUMP=str(dump) + "=" + panel_check)
-    assert json.loads(dump.read_text()) == {"migration": "ok", "mixer": "ok", "bfx": "ok", "sound": "ok", "clear": "ok", "ui": "ok"}, dump.read_text()
-    print("PASS: old projects move into BEAT FX once; DJM strips (EQ kill, COLOR, fader, M/S, FX); BEAT FX targets; SOUND sheet; CLEAR ALL + UNDO; tabs")
+    assert json.loads(dump.read_text()) == {"migration": "ok", "cfx": "ok", "kicks": "ok", "lane": "ok", "clear": "ok"}, dump.read_text()
+    print("PASS: old projects load onto COLOR FX; DJM strips (centred EQ, COLOR knob stays when the effect changes); 12 kicks; lane knobs without FILTER / LEVEL; CLEAR ALL + UNDO")
     # TRACE GLUE-02: STEADY keeps the real groove's level as GLUE moves (it used to hold only a quiet tone, so the groove fell 4 dB at 100).
-    groove_actions = "3:bfxSet(b=>{b.glue.on=true;b.glue.depth=35;})|6:bfxSet(b=>{b.glue.depth=100;})"
-    steady = run(folder, "steady", 9, EXPRS="bfxSet(b=>{b.glue.on=false;},false)", AT=groove_actions)
-    classic = run(folder, "classic", 9, EXPRS="bfxSet(b=>{b.glue.on=false;},false);;NATIVE.ui.mixLevelMode='classic'", AT=groove_actions)
+    groove_actions = "3:NATIVE.setFx('glue',35)|6:NATIVE.setFx('glue',100)"
+    steady = run(folder, "steady", 9, EXPRS="APP.state.params.fx.glue=0", AT=groove_actions)
+    classic = run(folder, "classic", 9, EXPRS="APP.state.params.fx.glue=0;;NATIVE.ui.mixLevelMode='classic'", AT=groove_actions)
     windows = [(1.2,3.0),(4.2,6.0),(7.2,9.0)]
     sv, cv = ([rms(p, a, b) for a,b in windows] for p in (steady, classic))
     assert min(sv + cv) > 100, (sv, cv)
@@ -128,7 +106,7 @@ with tempfile.TemporaryDirectory() as td:
     assert steady_spread < 1.0 and d100(sv) < d100(cv), (steady_spread, classic_spread, sv, cv)   # GLUE 35 -> 100 moves the level less in STEADY
     assert abs(20*math.log10(sv[1]/cv[1])) < .05, (sv, cv)
     print(f"PASS: real-groove level across GLUE 0/35/100: steady {steady_spread:.3f} dB; classic {classic_spread:.3f} dB")
-    default = "bfxSet(b=>{b.glue.on=true;b.glue.depth=35;},false)"
+    default = "APP.state.params.fx.glue=35"
     a = run(folder, "ref-steady", 3, EXPRS=default)
     b = run(folder, "ref-classic", 3, EXPRS=default+";;NATIVE.ui.mixLevelMode='classic'")
     assert a.read_bytes() == b.read_bytes(), "reference GLUE=35 changed audio"

@@ -167,7 +167,8 @@ public class MainActivity extends Activity implements JamView.Host, KnobsView.Ho
         @Override public String query() { return "NATIVE.knobs(" + Core.s(lane) + ")"; }
         @Override public String set(JSONObject k, int i, double v) { return "NATIVE.setKnob(" + Core.s(lane) + "," + i + "," + v + ")"; }
         @Override public String done() { return "NATIVE.knobDone()"; }
-        @Override public String throwJs(boolean on) { return Ui.isDrum(lane) ? null : "NATIVE.throwT(" + Core.s(lane) + "," + on + ")"; }
+        @Override public String throwJs(boolean on) { if (lane != null) return null;   // TRACE ONE-SPOT-01: no THROW on JAM (echo / reverb live on MIXER → COLOR FX)
+            return Ui.isDrum(lane) ? null : "NATIVE.throwT(" + Core.s(lane) + "," + on + ")"; }
         @Override public String grab(int i, boolean on) { return "NATIVE.knobGrab(" + Core.s(lane) + "," + i + "," + on + ")"; }
         @Override public String reset(int i) { return "NATIVE.resetKnob(" + Core.s(lane) + "," + i + ")"; }
     };

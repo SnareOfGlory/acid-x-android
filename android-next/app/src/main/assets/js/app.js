@@ -5,27 +5,27 @@
  * Kicks stay low and heavy: no high-pitched kicks, no slow "rubber band" sweeps (every pitch drop is done in < 50 ms). */
 globalThis.ACID_DRUM_MODELS={
   kick:[
-    {id:'classic',name:'CLASSIC',grp:'ACID-X',desc:'Sub and punch, the ACID-X kick'},
-    {id:'dnbpunch',name:'DNB PUNCH',grp:'DNB',desc:'High, short, hard-clipped knock'},
-    {id:'dnbheavy',name:'DNB HEAVY',grp:'DNB',desc:'Low, thick, saturated body'},
-    {id:'roller',name:'ROLLER',grp:'DNB',desc:'Long rolling weight, thick and dry'},
-    {id:'neuro',name:'NEURO',grp:'DNB',desc:'Folded, metallic knock'},
+    {id:'classic',name:'CLASSIC',grp:'CLUB',desc:'Sub and punch, the ACID-X kick'},
+    {id:'dnbpunch',name:'DNB PUNCH',grp:'CLUB',desc:'High, short, hard-clipped knock'},
+    {id:'dnbheavy',name:'DNB HEAVY',grp:'DNB',desc:'Low, thick, saturated body',hide:1},
+    {id:'roller',name:'ROLLER',grp:'DNB',desc:'Long rolling weight, thick and dry',hide:1},
+    {id:'neuro',name:'NEURO',grp:'DNB',desc:'Folded, metallic knock',hide:1},
     {id:'909',name:'909',grp:'CLUB',desc:'Punchy, with a long audible pitch sweep'},
     {id:'808',name:'808',grp:'CLUB',desc:'Long deep boom'},
-    {id:'deep',name:'DEEP',grp:'CLUB',desc:'Soft and low, roomy'},
-    {id:'house',name:'HOUSE',grp:'CLUB',desc:'Tight, warm, small room'},
+    {id:'deep',name:'DEEP',grp:'CLUB',desc:'Soft and low, roomy',hide:1},
+    {id:'house',name:'HOUSE',grp:'CLUB',desc:'Tight, warm, small room',hide:1},
     {id:'techno',name:'TECHNO',grp:'CLUB',desc:'Tight kick with a rumble tail'},
-    {id:'industrial',name:'INDUSTRIAL',grp:'CLUB',desc:'Distorted noise attack, long drop into the sub, cut at the beat'},
+    {id:'industrial',name:'INDUSTRIAL',grp:'HARD',desc:'Distorted noise attack, long drop into the sub, cut at the beat'},
     {id:'hardpunch',name:'HARD PUNCH',grp:'CLUB',desc:'Hard driven knock over a heavy sub'},
     {id:'hardtechno',name:'HARD TECHNO',grp:'HARD',desc:'Held square-driven tone for the beat, hard techno'},
     {id:'rumble',name:'RUMBLE',grp:'HARD',desc:'Click on top, dark held body, then its rumble rolls on'},
     {id:'harder',name:'HARDER',grp:'HARD',desc:'Bright punch into a driven tail, cut at the beat'},
     {id:'hardstyle',name:'HARDSTYLE',grp:'HARD',desc:'Screeching, driven kick, then its own reverse bass on the offbeat: kick, bass, kick, bass'},
     {id:'rawstyle',name:'RAWSTYLE',grp:'HARD',desc:'Screech punch, then a long driven tail (F#)'},
-    {id:'rawscreech',name:'RAW SCREECH',grp:'HARD',desc:'Higher, brighter screech punch, long driven tail (F#)'},
-    {id:'fakedrop',name:'FAKEDROP',grp:'HARD',desc:'Rawstyle punch, bright square tail (G)'},
-    {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909'},
-    {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick'}],
+    {id:'rawscreech',name:'RAW SCREECH',grp:'HARD',desc:'Higher, brighter screech punch, long driven tail (F#)',hide:1},
+    {id:'fakedrop',name:'FAKEDROP',grp:'HARD',desc:'Rawstyle punch, bright square tail (G)',hide:1},
+    {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909',hide:1},
+    {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick',hide:1}],
   snare:[
     {id:'classic',name:'CLASSIC',desc:'Two heads, wires and crack'},
     {id:'909',name:'909',desc:'Bright noise over two tones'},
@@ -69,20 +69,25 @@ globalThis.acidDrumModel=(type,p)=>{const L=globalThis.ACID_DRUM_MODELS[type];le
  * No noise burst, no click layer, no attack faster than 1 ms, and every envelope lands on exactly 0 before its
  * oscillator stops: the hit is the pitch drop and the knock, nothing ticks.
  * Knobs: TUNE = pitch in semitones from the kick's own note, DECAY = length, TONE = knock brightness,
- *   PUNCH = knock level (hard kicks: how hard the tail is driven), TRANS = how far the pitch drops (the attack). */
+ *   PUNCH = knock level (hard kicks: how hard the tail is driven), TRANS = how far the pitch drops (the attack).
+ * KICK-PUNCH-01 (build 40): he heard no punch or bass without turning DRIVE all the way up. The ORIGINAL kicks went through
+ *   a softened home voicing (punch x.75, knock 30 darker, 60 Hz low cut on a 55-70 Hz note, gain .6): it keeps its pitch
+ *   (the 55-82 Hz weight he liked) but plays at full punch, a 35 Hz cut and gain .8. CLASSIC, 909 and 808 were almost a
+ *   pure sine (90-400 Hz 15-18 dB under the sub, the band small speakers play); their 2nd harmonic, saturation, knock and
+ *   pitch drop are up: CLASSIC knock -21 -> -15 dB, harmonics -18 -> -11 dB, attack -47 -> -25 dB. */
 (()=>{
 const L=(f0,a1,t1,a2,t2,subT,subP,sub2,subSat,sh,pDrive,pHP,pLP,pLvl,pT,pP,tail,tLvl,mud,pres,clip)=>({f0,a1,t1,a2,t2,subT,subP,sub2,subSat,sh,pDrive,pHP,pLP,pLvl,pT,pP,tail,tLvl,mud,pres,clip});
 const H=(f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pre2Db,hardClip,lpHz,midHz,midDb,subLvl,bend)=>({hard:1,f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pre2Db,hardClip,lpHz,midHz,midDb,subLvl,bend});
 // pitch: f0 (1 + a1 e^(-t/t1) + a2 e^(-t/t2)), t in ms. weight: exp(-(t/subT)^subP). punch: exp(-(t/pT)^pP).
 const K={
   //            f0     a1  t1   a2  t2  subT  subP sub2 subSat shaper  pDrv pHP  pLP  pLvl pT    pP   tail     tLvl  mud  pres clip
-  classic:   L(47.1,  3.6, 4,  .50, 10, .260, 1.5, .12, 1.3, 'round',  2.4, 100, 1800, .80, .070, 1.3, 'dry',    0,   -2,   0,  1.4),
+  classic:   L(47.1,  5.0, 6,  .50, 12, .260, 1.5, .55, 3.0, 'round',  7,   120, 3400,1.35, .075, 1.3, 'dry',    0,   -2,   1.5,1.7),
   dnbpunch:  L(61.7,  5.0, 2,  .35,  6, .090, 2.4, .25, 2.4, 'clip',   7,   140, 3500,1.05, .060, 1.4, 'dry',    0,   -1.5, 2,  2.6),
   dnbheavy:  L(46.2,  3.6, 4,  .45, 10, .200, 2.2, .45, 3.0, 'thud',  10,    90, 1400, .90, .110, 1.4, 'dry',    0,   -1, -.5,  2.4),
   roller:    L(43.65, 3.0, 5,  .35, 10, .380, 2.2, .40, 2.2, 'thud',   5,    90, 1500, .65, .070, 1.4, 'dry',    0,    0,  -1,  1.8),
   neuro:     L(55,    5.5, 2.5,.40,  7, .110, 2.5, .15, 2.0, 'hard',   6,   300, 5000,1.00, .070, 1.2, 'dry',    0,   -2,   3,  2.4),
-  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .12, 1.6, 'round',  5,   170, 3600, .90, .045, 1.2, 'dry',    0,  -2.5, 2.5,1.8),
-  '808':     L(43.65, 2.0, 5,  .20, 12, .500, 1.3, .15, 1.8, 'round',  3,   100, 1800, .45, .050, 1.2, 'dry',    0,   -2,   0,  1.3),
+  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .30, 2.2, 'round',  6,   160, 4200,1.10, .050, 1.2, 'dry',    0,  -2.5, 3,  1.9),
+  '808':     L(43.65, 3.0, 6,  .25, 12, .500, 1.3, .45, 3.0, 'round',  5,   110, 2800, .95, .060, 1.2, 'dry',    0,   -2,   1,  1.5),
   deep:      L(41.2,  2.6, 5,  .40, 12, .320, 1.8, .15, 1.0, 'round',  3,   110, 1600, .25, .050, 1.4, 'room',  .35,  -3,  -2,  1.1),
   house:     L(55,    2.2, 4,  .35,  8, .150, 1.8, .10, 1.3, 'round',  3,   120, 2200, .55, .040, 1.3, 'room',  .20,  -3,   1,  1.3),
   techno:    L(51.9,  3.5, 3,  .40,  8, .100, 2.4, .10, 1.5, 'thud',   7,   140, 2600, .85, .045, 1.3, 'rumble',.24,  -3,  1.5, 2.0),
@@ -205,7 +210,7 @@ const ID_CURVE=new Float32Array([-1,1]);
  * each kick's own (HOME): KICK screen at its defaults = the kick as heard through build 23. The pitch is part of the note
  * (on every bank kick; the pitch-following filters stay where they were designed, as in build 23); the rest is the
  * ORIGINAL kick's (BUILD / DROP carry their own). The kicks built from his reference files in ORIGINAL keep their own. */
-const HOME={st:5,D:Math.pow(2,(22-50)/40),k1:45/60,tr:.05,T:-30,hp:60,lv:.6,drv:25},OWN_VOICE=new Set(['rawstyle','rawscreech','fakedrop','industrial','rumble']);
+const HOME={st:5,D:Math.pow(2,(22-50)/40),k1:1,tr:.05,T:-10,hp:35,lv:.8,drv:40},OWN_VOICE=new Set(['rawstyle','rawscreech','fakedrop','industrial','rumble']);   // KICK-PUNCH-01 (build 40): HOME was k1 .75, T -30, hp 60, lv .6, drv 25
 globalThis.acidKickHit=function(X){
   const {ctx,eng,id,time,step,patch,p,out,get,PR,HV,rnd,keep,track}=X;   // X.stepDur: one 16th, for the sustained kicks
   const m=K[id]||K.classic,k=patch||p.kick,sr=ctx.sampleRate;
@@ -594,14 +599,14 @@ globalThis.acidSCHit=function(X){
     out[t]={level:integer(m.level,0,100,80),pan:integer(m.pan,-100,100,defPan[t]??0),echo:integer(m.echo,0,100,0),space:integer(m.space,0,100,0),
       tone:integer(m.tone,-100,100,0),drive:integer(m.drive,0,100,0),filter:integer(m.filter,-100,100,0),decay:integer(m.decay,-100,100,0),pitch:integer(m.pitch,-12,12,0),
       hi:integer(m.hi,-26,6,0),mid:integer(m.mid,-26,6,0),lo:integer(m.lo,-26,6,0)};}return out;}   /* TRACE DJM-EQ-01 (build 39): HI / MID / LOW in dB, -26 = KILL */
-  /* TRACE BEAT-FX-01 (build 39): one master effect unit, like the DJM's BEAT FX. Each effect keeps its own channel (TO), BEAT,
-   * DEPTH and ON, so ECHO on the 303 and GLUE on the mix can run together. It replaces every per-channel ECHO / SPACE knob,
-   * the 303 ECHO / SPACE / RAVE knobs and MIX GLUE. GLUE always works on the whole mix. */
-  const BFX_TO=['bass','acid2','kick','snare','hat','clap','master'],BFX_BEATS=['1/4','1/2','3/4','1','2'],BFX_KINDS=['echo','space','rave','glue'];
-  const BFX_DEF={sel:'echo',echo:{to:'bass',beat:'3/4',depth:40,on:false},space:{to:'master',beat:'1',depth:30,on:false},rave:{to:'bass',beat:'1',depth:35,on:true},glue:{to:'master',beat:'1',depth:35,on:true}};
-  function cleanBfx(raw){const r=object(raw)?raw:{},d=clone(BFX_DEF);d.sel=BFX_KINDS.includes(r.sel)?r.sel:'echo';
-    for(const k of BFX_KINDS){const x=object(r[k])?r[k]:{};d[k]={to:k==='glue'?'master':BFX_TO.includes(x.to)?x.to:d[k].to,beat:BFX_BEATS.includes(x.beat)?x.beat:d[k].beat,depth:integer(x.depth,0,100,d[k].depth),on:typeof x.on==='boolean'?x.on:d[k].on};}
-    return d;}
+  /* TRACE COLOR-FX-01 (build 40): DJM-style SOUND COLOR FX. One effect is picked for the whole mixer (FILTER, ECHO, SPACE,
+   * RAVE) and each channel's COLOR knob (mixer[t].filter, -100..100, 0 = off) sets how much of it that channel gets and which
+   * way: left = the low side (low-pass filter, low echo / reverb, dirt), right = the high side (high-pass, high echo / reverb,
+   * crush). Picking another effect keeps every knob where it is: the knobs drive the new effect and the old one is off.
+   * BEAT = the echo's time, LENGTH = the reverb's. Replaces build 39's BEAT FX unit. */
+  const CFX_TYPES=['filter','echo','space','rave'],CFX_BEATS=['1/4','1/2','3/4','1'],CFX_LENS=['short','mid','long'];
+  const CFX_DEF={type:'filter',beat:'3/4',len:'mid'};
+  function cleanCfx(raw){const r=object(raw)?raw:{};return {type:CFX_TYPES.includes(r.type)?r.type:'filter',beat:CFX_BEATS.includes(r.beat)?r.beat:'3/4',len:CFX_LENS.includes(r.len)?r.len:'mid'};}
   function packStep(s){const m=migrateStep(s),d=createEmptyStep(),o={};for(const k of Object.keys(m)){if(k==='l'){if(Object.keys(m.l).length)o.l=m.l;}else if(m[k]!==d[k])o[k]=m[k];}return Object.keys(o).length?o:0;}
   function unpackStep(v){return migrateStep(object(v)?v:{});}
   function migratePattern(raw){
@@ -732,7 +737,7 @@ globalThis.acidSCHit=function(X){
   function defaultState(){return {
     v:3,bpm:140,currentPattern:0,chain:[0],chainIndex:0,lastPresetName:'Techno Rumble',lastPresetType:'techno',patterns:Array.from({length:8},()=>createEmptyPattern()),params:clone(DEFAULT_PARAMS),
     samplesMeta:{kick:null,snare:null,hat:null,clap:null},sampleRefs:{kick:null,snare:null,hat:null,clap:null},mutes:Object.fromEntries(TRACKS.map(t=>[t,false])),solos:Object.fromEntries(TRACKS.map(t=>[t,false])),patternNames:Array(8).fill(''),
-    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,v:2,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({}),bfx:clone(BFX_DEF)
+    clips:[],song:newSong(),kickBank:{active:'original',followSong:true,v:2,patches:clone(KICK_PRESETS).map(k=>({...k,sampleId:null}))},scenes:Array(8).fill(null),midiMap:null,stepOct:0,stab:{shape:'bow',oct:0,snap:false},vocal:{clips:[],active:null,loop:{on:false,bars:4},fx:{filter:0,pitch:0,crush:0,delay:20,verb:15,level:80}},sound:{mix:true,kick:true,hat:true,snare:true,clap:true,acid:true,dub:true,fkick:true,fsnare:true,fhat:true,fclap:true},xfade:{a:null,b:null,pos:0},mixer:cleanMixer({}),cfx:clone(CFX_DEF)
   };}
   function cleanClip(raw){
     if(!object(raw)||!Array.isArray(raw.patterns)||!raw.patterns.length)return null;
@@ -842,23 +847,20 @@ globalThis.acidSCHit=function(X){
         for(const t of ['kick','snare','hat','clap']){if(mx[t])mx[t].space=clamp(Math.round((mx[t].space||0)+vb*.7),0,100);}};
       mv(d.mixer);for(const m of d.moments||[])mv(m?.mixer);for(const s of d.song?.sections||[])mv(s?.mix);
       fx.delay=0;fx.verb=0;api.fxMigrated=true;}}
-    /* TRACE BEAT-FX-01: a project from before the BEAT FX unit: its ECHO / SPACE sends and its 303 ECHO / SPACE / RAVE and MIX GLUE
-     * become the unit's settings, once (a project that has bfx is left alone). The busiest send picks the channel (3 or more
-     * channels sending = MASTER) and its amount the DEPTH; then the old sends are zeroed, since nothing reads them now. */
-    if(object(raw.bfx))d.bfx=cleanBfx(raw.bfx);
-    else{const fx=d.params.fx,b=clone(BFX_DEF),TB=t=>t==='bass'||t==='acid2';
-      const pick=(kind,extra)=>{const v=TRACKS.map(t=>[t,Math.max(d.mixer[t]?.[kind]||0,extra(t))]).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]);return v.length?{to:v.length>=3?'master':v[0][0],depth:Math.round(v[0][1]),on:true}:null;};
-      const e=pick('echo',t=>TB(t)?fx.delay||0:0),sp=pick('space',t=>TB(t)?fx.verb||0:0);if(e)Object.assign(b.echo,e);if(sp)Object.assign(b.space,sp);
-      const sz=finite(fx.size,50),SZ=[15,35,50,70,95];b.space.beat=BFX_BEATS[SZ.reduce((bi,x,i)=>Math.abs(x-sz)<Math.abs(SZ[bi]-sz)?i:bi,0)];
-      for(const k of ['rave','glue']){const v=Math.round(finite(fx[k],35));b[k].on=v>0;if(v>0)b[k].depth=v;}
-      d.bfx=b;const zero=mx=>{if(!object(mx))return;for(const t of TRACKS)if(mx[t]){mx[t].echo=0;mx[t].space=0;}};
+    /* TRACE COLOR-FX-01: a project without COLOR FX starts on FILTER (its COLOR knobs keep their filter settings). From a
+     * build 39 file (BEAT FX) its GLUE and the 303's RAVE carry over to the master GLUE and the 303 RAVE; the old per-channel
+     * ECHO / SPACE sends are zeroed (nothing reads them now). */
+    if(object(raw.cfx))d.cfx=cleanCfx(raw.cfx);
+    else{d.cfx=clone(CFX_DEF);const fx=d.params.fx,b=object(raw.bfx)?raw.bfx:null;
+      if(b){if(object(b.glue))fx.glue=b.glue.on?integer(b.glue.depth,0,100,35):0;if(object(b.rave)&&['bass','acid2','master'].includes(b.rave.to))fx.rave=b.rave.on?integer(b.rave.depth,0,100,35):0;}
+      const zero=mx=>{if(!object(mx))return;for(const t of TRACKS)if(mx[t]){mx[t].echo=0;mx[t].space=0;}};
       zero(d.mixer);for(const m of d.moments||[])zero(m?.mixer);for(const x of d.song?.sections||[])zero(x?.mix);
       for(const x of [d.xfade?.a,d.xfade?.b]){if(!x)continue;zero(x.mixer);if(x.fx){x.fx.delay=0;x.fx.verb=0;}}
       fx.delay=0;fx.verb=0;}
     return d;
   }
   function seededRandom(seed){let n=seed|0;return ()=>{n|=0;n=n+0x6D2B79F5|0;let t=Math.imul(n^n>>>15,1|n);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
-  const api={BFX_TO,BFX_BEATS,BFX_KINDS,BFX_DEF,cleanBfx,NS,loopFill,TRACK_CONFIG,TRACKS,clamp,finite,integer,clone,uid,object,safeText,CONDITIONS,SCALE_INTERVALS,SCALES,createEmptyStep,createEmptyPattern,migrateStep,migratePattern,patStepCount,patternTicks,clonePattern,evalCondition,snapToScale,euclidean,noteName,DEFAULT_PARAMS,cleanParams,KICK_PRESETS,ARCS,PHASES,PHASE_LABELS,GUIDANCE,GENRE_NOTES,newSection,newSong,defaultState,cleanClip,clipTicks,resolveClip,totalBars,songPosition,resolveSongLane,placeClip,resizeSection,validateState,seededRandom,packStep,unpackStep,ENH_FEELS,STAB_SHAPES};
+  const api={CFX_TYPES,CFX_BEATS,CFX_LENS,CFX_DEF,cleanCfx,NS,loopFill,TRACK_CONFIG,TRACKS,clamp,finite,integer,clone,uid,object,safeText,CONDITIONS,SCALE_INTERVALS,SCALES,createEmptyStep,createEmptyPattern,migrateStep,migratePattern,patStepCount,patternTicks,clonePattern,evalCondition,snapToScale,euclidean,noteName,DEFAULT_PARAMS,cleanParams,KICK_PRESETS,ARCS,PHASES,PHASE_LABELS,GUIDANCE,GENRE_NOTES,newSection,newSong,defaultState,cleanClip,clipTicks,resolveClip,totalBars,songPosition,resolveSongLane,placeClip,resizeSection,validateState,seededRandom,packStep,unpackStep,ENH_FEELS,STAB_SHAPES};
   if(typeof module==='object'&&module.exports)module.exports=api;root.AcidCore=api;
 })(globalThis);
 
@@ -1584,14 +1586,15 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
   function ramp(param,time,value,tau=.012){if(param)param.setTargetAtTime(value,time,Math.max(.001,tau));}
   function hold(param,time){if(typeof param.cancelAndHoldAtTime==='function')param.cancelAndHoldAtTime(time);else{const v=param.value;param.cancelScheduledValues(time);param.setValueAtTime(v,time);}}
   function env(param,time,peak,end,attack=.002){param.setValueAtTime(EPS,time);param.linearRampToValueAtTime(positive(peak),time+attack);param.exponentialRampToValueAtTime(EPS,Math.max(time+attack+.001,end));}
-  // TRACE BEAT-FX-01: what the BEAT FX unit gives each channel. ECHO / SPACE: the send (0-100); RAVE: the 303 lines get it in their
-  // RAVE chain, a drum gets it added to its DRIVE (MASTER: the 303s full, the drums half); GLUE: the master compressor.
-  const BFX_MULT={'1/4':.25,'1/2':.5,'3/4':.75,'1':1,'2':2},BFX_SIZE={'1/4':15,'1/2':35,'3/4':50,'1':70,'2':95};
-  function bfxNow(){const b=typeof APP!=='undefined'?APP.state?.bfx:null;return b&&b.echo?b:(bfxNow.def??=globalThis.AcidCore.cleanBfx(null));}
-  function bfxSend(track,kind){const b=bfxNow()[kind];return b&&b.on&&(b.to===track||b.to==='master')?b.depth:0;}
-  function bfxRave(track){const b=bfxNow().rave;if(!b.on)return 0;if(b.to===track)return b.depth;return b.to==='master'?(track==='bass'||track==='acid2'?b.depth:b.depth*.5):0;}
-  function bfxGlue(){const b=bfxNow().glue;return b.on?b.depth:0;}
-  globalThis.bfxNow=bfxNow;globalThis.bfxSend=bfxSend;globalThis.bfxRave=bfxRave;globalThis.bfxGlue=bfxGlue;globalThis.BFX_MULT=BFX_MULT;globalThis.BFX_SIZE=BFX_SIZE;
+  // TRACE COLOR-FX-01: a channel's COLOR knob as the picked effect reads it (0 for every other effect)
+  const CFX_MULT={'1/4':.25,'1/2':.5,'3/4':.75,'1':1},CFX_SIZE={short:20,mid:55,long:90};
+  function cfxNow(){const c=typeof APP!=='undefined'?APP.state?.cfx:null;return c&&c.type?c:{type:'filter',beat:'3/4',len:'mid'};}
+  function cfxAmt(c,type){return cfxNow().type===type?(c?.filter??0):0;}
+  // the send a channel gives the echo / reverb (with the tone filter set in applyMixer)
+  function cfxSend(c,kind){return Math.abs(cfxAmt(c,kind))/100*(kind==='echo'?1.1:1.1);}
+  globalThis.cfxNow=cfxNow;globalThis.cfxAmt=cfxAmt;
+  const CX_DIRT=(()=>{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(3*x)/Math.tanh(3);}return c;})();
+  const CX_CRUSH=(()=>{const c=new Float32Array(4096);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.round(x*6)/6;}return c;})();
   class AcidAudioEngine {
     constructor(getState,onStatus,onGrid){this.getState=getState;this.onStatus=onStatus;this.onGrid=onGrid;this.ctx=null;this.nodes={};this.ready=null;this.assets=new Map();this.sources=new Set();this.noiseBuf=null;this.lastVoice=null;this.lastFreq=null;this.previousSlide=false;this.chokes={};this.deck={source:null,buffer:null,assetId:null,isPlaying:false,offset:0,anchor:0,speed:1};this.preview=null;this.backend='not started';this.macro=null;this.qfxSlots=new Map();this.rec=null;this.recorded={};this.disposed=false;}
     async ensure(){
@@ -1634,23 +1637,29 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
           dd:dly(),dryD:gain(0),pre:gain(1/STRIP_DRIVE_RANGE)};
         s.low.gain.value=0;s.high.gain.value=0;s.shaper.oversample='2x';s.input.connect(s.low);s.low.connect(s.high);
         /* TRACE DJM-EQ-01: HI / MID / LOW after TONE (flat = the biquads pass the sound unchanged; -26 on a knob = KILL, -48 dB) */
-        s.eqL=filter('lowshelf',220);s.eqM=filter('peaking',1100,.9);s.eqH=filter('highshelf',3600);for(const f of [s.eqL,s.eqM,s.eqH])f.gain.value=0;s.high.connect(s.eqL);s.eqL.connect(s.eqM);s.eqM.connect(s.eqH);s.eqH.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
+        s.eqL=filter('lowshelf',220);s.eqM=filter('peaking',1100,.9);s.eqH=filter('highshelf',3600);for(const f of [s.eqL,s.eqM,s.eqH])f.gain.value=0;s.high.connect(s.eqL);s.eqL.connect(s.eqM);s.eqM.connect(s.eqH);
+        /* TRACE COLOR-FX-01: RAVE stage. DIRT (COLOR left): hard tanh drive into a low-pass; CRUSH (right): 12-step quantizing into a
+         * high-pass that rises with the knob. Idle: the clean path alone at unity (pre gain 0). */
+        s.cxDry=gain(1);s.cxOut=gain(1);s.cxPre=gain(0);s.cxDirtG=gain(0);s.cxCrushG=gain(0);s.cxDirt=ctx.createWaveShaper();s.cxCrush=ctx.createWaveShaper();s.cxF=filter('lowpass',6000,.7);s.cxWet=gain(0);
+        s.cxDirt.curve=CX_DIRT;s.cxDirt.oversample='none';   /* no oversampling: an oversampled shaper is late (2.7 ms) against the dry path and they comb when mixed */s.cxCrush.curve=CX_CRUSH;s.cxCrush.oversample='none';
+        s.eqH.connect(s.cxDry);s.cxDry.connect(s.cxOut);s.eqH.connect(s.cxPre);s.cxPre.connect(s.cxDirtG);s.cxPre.connect(s.cxCrushG);s.cxDirtG.connect(s.cxDirt);s.cxCrushG.connect(s.cxCrush);
+        s.cxDirt.connect(s.cxF);s.cxCrush.connect(s.cxF);s.cxF.connect(s.cxWet);s.cxWet.connect(s.cxOut);s.cxOut.connect(s.dry);s.shaper.connect(s.wet);s.shaperOn=false;s.dry.connect(s.sum);s.wet.connect(s.sum);
         s.dd.connect(s.dryD);s.dryD.connect(s.sum);s.pre.connect(s.shaper);
         if(key==='kick'){const XO=70,xl=[filter('lowpass',XO,-3.0103),filter('lowpass',XO,-3.0103)],xh=[filter('highpass',XO,-3.0103),filter('highpass',XO,-3.0103)];s.subD=dly();s.subG=gain(0);
           s.post=filter('lowpass',9000,-3.0103);s.shaper.disconnect();s.shaper.connect(s.post);s.post.connect(s.wet);s.kDrive={k:.1,mMax:.65};   // the driven edge rounded off at 9 kHz; a harder curve, and 35% of the clean body always under it (the click survives)
-          xl[0].connect(xl[1]);xl[1].connect(s.subD);s.subD.connect(s.subG);s.subG.connect(s.sum);xh[0].connect(xh[1]);xh[1].connect(s.dd);xh[1].connect(s.pre);s.driveIn=[[s.eqH,xh[0]],[s.eqH,xl[0]]];}
-        else s.driveIn=[[s.eqH,s.dd],[s.eqH,s.pre]];
+          xl[0].connect(xl[1]);xl[1].connect(s.subD);s.subD.connect(s.subG);s.subG.connect(s.sum);xh[0].connect(xh[1]);xh[1].connect(s.dd);xh[1].connect(s.pre);s.driveIn=[[s.cxOut,xh[0]],[s.cxOut,xl[0]]];}
+        else s.driveIn=[[s.cxOut,s.dd],[s.cxOut,s.pre]];
         if(s.pan){s.comp.gain.value=Math.SQRT2;s.comp.channelCount=1;s.comp.channelCountMode='explicit';s.comp.channelInterpretation='speakers';s.sum.connect(s.comp);s.comp.connect(s.pan);s.pan.connect(dest);}else s.sum.connect(dest);return s;};
       n.strips={};for(const t of ['kick','snare','hat','clap'])n.strips[t]=mkStrip(n.busDrum,t);
       n.bassStrip=mkStrip(n.master);n.bassDuck.connect(n.bassStrip.input);n.strip2=mkStrip(n.master);n.duck2.connect(n.strip2.input);
       n.drumComp=ctx.createDynamicsCompressor();Object.assign(n.drumComp.threshold,{value:-15});n.drumComp.knee.value=6;n.drumComp.ratio.value=4;n.drumComp.attack.value=.005;n.drumComp.release.value=.12;
       n.drumSat=ctx.createWaveShaper();n.drumSatIn=gain(1/STRIP_DRIVE_RANGE);n.drumSat.curve=wideDistortionCurve(8);/* TRACE DRIVE-02: same curve inside +-1, carried on smoothly to +-4 (a kick over 1.0 was clipped flat here: RUMBLE 1.24, HARDER 2) *//* TRACE MUD-01: softer drum-bus glue (was 14: +7 dB on every tail, hard odd harmonics) */n.drumSat.oversample='none';/* TRACE LATENCY-02: was 2x = 2.9 ms on every drum hit */n.drumPad=gain(.85);n.busDrum.connect(n.drumGate);n.drumGate.connect(n.drumComp);n.drumComp.connect(n.drumSatIn);n.drumSatIn.connect(n.drumSat);n.drumSat.connect(n.drumPad);n.drumPad.connect(n.master);
-      n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',280,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.echoLP=filter('lowpass',4800,-3.0103);n.echoHP=filter('highpass',140,-3.0103);n.delay.connect(n.echoLP);n.echoLP.connect(n.echoHP);n.echoHP.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);   /* TRACE ECHO-02: each repeat loses some top (4.8 kHz) and bottom (140 Hz), like tape: they darken and thin as they fade (they went round unfiltered) */n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);/* TRACE ECHO-PP-01: ping-pong. The repeats alternate left / right with the same timing, feedback and tone as before:
+      n.sendDelay=gain(.2);n.sendReverb=gain(.15);n.delay=ctx.createDelay(2);n.delayFeedback=gain(.3);n.delayReturnHPF=filter('highpass',60,.5);n.dubDirect=gain(1);n.dubHP=filter('highpass',120,-3);n.dubLP=filter('lowpass',2600,-3);n.dubSat=ctx.createWaveShaper();n.dubSat.oversample='2x';{const c=new Float32Array(2048);for(let i=0;i<c.length;i++){const x=i*2/(c.length-1)-1;c[i]=Math.tanh(x*1.6)/1.6;}n.dubSat.curve=c;}n.dubWet=gain(0);n.echoLP=filter('lowpass',4800,-3.0103);n.echoHP=filter('highpass',80,-3.0103);n.delay.connect(n.echoLP);n.echoLP.connect(n.echoHP);n.echoHP.connect(n.dubDirect);n.dubDirect.connect(n.delayFeedback);   /* TRACE ECHO-02: each repeat loses some top (4.8 kHz) and bottom (140 Hz), like tape: they darken and thin as they fade (they went round unfiltered) */n.delay.connect(n.dubHP);n.dubHP.connect(n.dubLP);n.dubLP.connect(n.dubSat);n.dubSat.connect(n.dubWet);n.dubWet.connect(n.delayFeedback);/* TRACE ECHO-PP-01: ping-pong. The repeats alternate left / right with the same timing, feedback and tone as before:
        * a second delay line takes every other hop through its own copy of the repeat chain, so repeat k is still the chain
        * applied k-1 times. Odd repeats leave from the first line (left), even ones from the second (right). Each side is
        * summed to mono (x sqrt 2) and panned +-0.5 with the equal-power law: each repeat carries the same energy as before
        * (near side +2.3 dB, far side -5.3 dB), and summed to mono it is 0.7 dB under the old centred echo (no comb). */
-      {const pp={delay:ctx.createDelay(2),echoLP:filter('lowpass',4800,-3.0103),echoHP:filter('highpass',140,-3.0103),dubDirect:gain(1),dubHP:filter('highpass',120,-3),dubLP:filter('lowpass',2600,-3),dubSat:ctx.createWaveShaper(),dubWet:gain(0),fb:gain(.3),ret:filter('highpass',280,.5)};
+      {const pp={delay:ctx.createDelay(2),echoLP:filter('lowpass',4800,-3.0103),echoHP:filter('highpass',80,-3.0103),dubDirect:gain(1),dubHP:filter('highpass',120,-3),dubLP:filter('lowpass',2600,-3),dubSat:ctx.createWaveShaper(),dubWet:gain(0),fb:gain(.3),ret:filter('highpass',60,.5)};
         pp.dubSat.oversample='2x';pp.dubSat.curve=n.dubSat.curve;
         pp.delay.connect(pp.echoLP);pp.echoLP.connect(pp.echoHP);pp.echoHP.connect(pp.dubDirect);pp.dubDirect.connect(pp.fb);
         pp.delay.connect(pp.dubHP);pp.dubHP.connect(pp.dubLP);pp.dubLP.connect(pp.dubSat);pp.dubSat.connect(pp.dubWet);pp.dubWet.connect(pp.fb);
@@ -1658,11 +1667,11 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
         const side=(pan,src)=>{const m=gain(Math.SQRT2);m.channelCount=1;m.channelCountMode='explicit';const pn=ctx.createStereoPanner();pn.pan.value=pan;src.connect(m);m.connect(pn);pn.connect(n.master);return pn;};
         n.delay.connect(n.delayReturnHPF);n.echoPanL=side(-.5,n.delayReturnHPF);
         pp.delay.connect(pp.ret);n.echoPanR=side(.5,pp.ret);n.pp=pp;}
-      n.sendDelay.connect(n.delay);
-      n.reverb=ctx.createConvolver();{const sz=BFX_SIZE[bfxNow().space.beat]??50;n.reverb.buffer=this.raveIR(sz);this._irSize=sz;}n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
+      {const h=filter('highpass',280,.5);n.sendDelay.connect(h);h.connect(n.delay);}   // TRACE COLOR-FX-01: the 303-only echo send keeps its old low cut (the return no longer has it)
+      n.reverb=ctx.createConvolver();{const sz=CFX_SIZE[cfxNow().len]??55;n.reverb.buffer=this.raveIR(sz);this._irSize=sz;}n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
-      n.trackVerbIn=filter('highpass',320,-3);n.trackVerbIn.connect(n.reverb);
-      for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.sum.connect(s.echo);s.sum.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);}
+      n.trackVerbIn=filter('highpass',60,-3);n.trackVerbIn.connect(n.reverb);
+      for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.cF=filter('highpass',250,.7);s.sum.connect(s.cF);s.cF.connect(s.echo);s.cF.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);}
       n.verbDuck=gain(1);n.reverb.connect(n.verbDuck);n.verbDuck.connect(n.master);n.bassStrip.sum.connect(n.sendDelay);n.bassStrip.sum.connect(n.sendReverb);n.strip2.sum.connect(n.sendDelay);n.strip2.sum.connect(n.sendReverb);/* TRACE MUD-01: the whole drum bus (kick included) no longer feeds the reverb; per-drum SPACE sends still do. */
       n.deckGain=gain(.8);n.deckHP=filter('highpass',20);n.deckLP=filter('lowpass',Math.min(20000,ctx.sampleRate*.45));n.deckAnalyser=ctx.createAnalyser();n.deckAnalyser.fftSize=256;
       n.deckGain.connect(n.deckHP);n.deckHP.connect(n.deckLP);n.deckLP.connect(n.master);n.deckLP.connect(n.deckAnalyser);n.deckLP.connect(n.sendDelay);n.deckLP.connect(n.sendReverb);
@@ -1810,7 +1819,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     }
     getNoiseBuffer(){if(this.noiseBuf)return this.noiseBuf;const ctx=this.ctx,b=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),a=b.getChannelData(0),rng=C.seededRandom(7319);for(let i=0;i<a.length;i++)a[i]=rng()*2-1;this.noiseBuf=b;return b;}
     generateImpulseResponse(seconds){const ctx=this.ctx,len=Math.floor(ctx.sampleRate*seconds),buf=ctx.createBuffer(2,len,ctx.sampleRate),rng=C.seededRandom(87912);for(let c=0;c<2;c++){const a=buf.getChannelData(c);for(let i=Math.floor(ctx.sampleRate*.003);i<len;i++)a[i]=(rng()*2-1)*Math.pow(1-i/len,3.5)*.6;}return buf;}
-    applyBfx(){if(!this.ctx)return;this.applyMixer();this.updateParams();}   // TRACE BEAT-FX-01: sends, drum RAVE (applyMixer); echo, 303 RAVE, GLUE, size (updateParams)
+    applyCfx(){if(!this.ctx)return;this.applyMixer();this.updateParams();}   // TRACE COLOR-FX-01: the channels (applyMixer); echo time, reverb length (updateParams)
     updateParams(time){if(!this.ctx||!this.nodes.masterVolume)return;const t=time??this.ctx.currentTime,p=this.getState().params,n=this.nodes;
       ramp(n.masterVolume.gain,t,p.fx.vol/100,.02);this.resolveFx(t);
       this.applyRave(t,p);const wet=(p.syn.crush||0)/100;ramp(n.crushWet.gain,t,wet,.02);ramp(n.crushDry.gain,t,1-wet,.02);if(n.crushNode){if(n.crushOn===undefined)n.crushOn=true;const want=wet>0;if(want&&!n.crushOn){try{n.chorusMix.connect(n.crushNode);}catch{}n.crushOn=true;}else if(!want&&n.crushOn){clearTimeout(this.crushT);this.crushT=setTimeout(()=>{if((this.getState().params.syn.crush||0)>0||!n.crushOn)return;try{n.chorusMix.disconnect(n.crushNode);}catch{}n.crushOn=false;},120);}}if(n.crushNode?.parameters)n.crushNode.parameters.get('bits').setValueAtTime(Math.max(2,16-wet*14),t);
@@ -1875,13 +1884,13 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       // hardly changes in a plain tanh) and its curve covered only +-1. Now the 1 kHz squelch is pushed into the shaper (+9 dB at
       // 100, taken back out after it, so the tone stays and the dirt grows there), the curve covers +-4 and gets much harder
       // above 40 (RAVE 35, the default, is about as before), and the fizz is rounded off at 9 kHz.
-      // TRACE BEAT-FX-01: the 303 and TB 2 each have their own RAVE amount now (it was one knob for both).
-      for(const[v,ds,i,e,d,l,k]of[[bfxRave('bass'),n.dist,n.raveIn,n.raveEmph,n.raveDe,n.raveLP,'_raveV'],[bfxRave('acid2'),n.dist2,n.raveIn2,n.raveEmph2,n.raveDe2,n.raveLP2,'_raveV2']]){
-        if(this[k]===v||!ds)continue;this[k]=v;const on=v>0,E=9*v/100,R=RAVE_RANGE;ds.curve=on?this.raveCurve(v):null;if(!i)continue;
-        i.gain.setValueAtTime(on?1/R:1,t);e.gain.setValueAtTime(on?E:0,t);d.gain.setValueAtTime(on?-E:0,t);l.frequency.setValueAtTime(on?9000:this.ctx.sampleRate/2,t);}
-      const gl=bfxGlue();if(n.glue){ramp(n.glue.threshold,t,-1-gl*.16,.05);ramp(n.glue.ratio,t,2.5,.05);ramp(n.glue.knee,t,6,.05);ramp(n.glue.attack,t,.012,.05);ramp(n.glue.release,t,.2,.05);}
+      const v=p.fx.rave??0;   // the 303 lines' own RAVE (both), as through build 38
+      if(this._raveV!==v){this._raveV=v;const c=v>0?this.raveCurve(v):null,on=v>0,E=9*v/100,R=RAVE_RANGE;n.dist.curve=c;if(n.dist2)n.dist2.curve=c;
+        for(const[i,e,d,l]of[[n.raveIn,n.raveEmph,n.raveDe,n.raveLP],[n.raveIn2,n.raveEmph2,n.raveDe2,n.raveLP2]]){if(!i)continue;
+          i.gain.setValueAtTime(on?1/R:1,t);e.gain.setValueAtTime(on?E:0,t);d.gain.setValueAtTime(on?-E:0,t);l.frequency.setValueAtTime(on?9000:this.ctx.sampleRate/2,t);}}
+      const gl=p.fx.glue??0;if(n.glue){ramp(n.glue.threshold,t,-1-gl*.16,.05);ramp(n.glue.ratio,t,2.5,.05);ramp(n.glue.knee,t,6,.05);ramp(n.glue.attack,t,.012,.05);ramp(n.glue.release,t,.2,.05);}
       if(n.glueOut)ramp(n.glueOut.gain,t,Math.pow(10,-1.8*(1-Math.exp(-gl/30))/20),.05);
-      const sz=BFX_SIZE[bfxNow().space.beat]??50;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
+      const sz=CFX_SIZE[cfxNow().len]??55;if(n.reverb&&this._irSize!==sz){clearTimeout(this._irT);this._irT=setTimeout(()=>{if(!this.ctx)return;this._irSize=sz;n.reverb.buffer=this.raveIR(sz);},250);}}
     applySound(){if(!this.ctx||!this.nodes.verbCut)return;const n=this.nodes,f=this.soundFlags(),t=this.ctx.currentTime;
       ramp(n.verbDirect.gain,t,f.mix?0:1,.02);ramp(n.verbCut.gain,t,f.mix?1:0,.02);n.safetyClip.curve=f.mix?n.clipSoft:n.clipHard;n.safetyClip.oversample='none';/* TRACE LATENCY-02: was 2x in MIX mode = 2.9 ms on everything; the limiter keeps peaks under it now */
       ramp(n.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.dubWet.gain,t,f.dub?1:0,.02);if(n.pp){ramp(n.pp.dubDirect.gain,t,f.dub?0:1,.02);ramp(n.pp.dubWet.gain,t,f.dub?1:0,.02);}
@@ -1891,7 +1900,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     // TRACE MIXER-01: HEAR ORIGINAL also returns every strip to neutral.
     applyMixer(mix,time){if(!this.ctx||!this.nodes.strips)return;const n=this.nodes,t=Math.max(this.ctx.currentTime,time??0),ab=!!this.abOriginal,M=mix||this.sectionMix||this.getState().mixer||{},th=this.throws||{};
       const TRIM={hat:1.05,clap:1.1},fx=this.focus;
-      const set=(s,c={},key)=>{const lv=ab?80:(c.level??80),tone=ab?0:(c.tone??0),drv=ab?0:Math.min(100,(c.drive??0)+(key==='bass'||key==='acid2'?0:bfxRave(key))),pan=ab?0:(c.pan??0),fl=ab?0:(c.filter??0);
+      const set=(s,c={},key)=>{const lv=ab?80:(c.level??80),tone=ab?0:(c.tone??0),drv=ab?0:(c.drive??0),pan=ab?0:(c.pan??0),fl=ab?0:cfxAmt(c,'filter');
         // TRACE MIX-04: TRIM lifts hats and clap 2-2.5 dB (measured 7-8 dB under the kick/snare in the full mix). FOCUS dips every other channel ~7 dB while you hold a channel's fader.
         ramp(s.input.gain,t,lv<=0?0:Math.pow(lv/80,3.1)*(TRIM[key]||1)*(fx&&fx!==key?.42:1),.02);
         if(s.filt){const f=s.filt;if(fl!==0){const a=Math.abs(fl)/100,type=fl<0?'lowpass':'highpass';if(f.type!==type){f.type=type;f.frequency.setValueAtTime(fl<0?20000:20,t);}
@@ -1899,12 +1908,20 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
             if(!s.filtOn){try{s.input.disconnect(s.low);}catch{}s.input.connect(f);f.connect(s.low);s.filtOn=true;}}
           else if(s.filtOn){s.filtOn=false;ramp(f.frequency,t,f.type==='lowpass'?20000:20,.02);ramp(f.Q,t,.7,.02);setTimeout(()=>{if(s.filtOn)return;try{s.input.disconnect(f);f.disconnect(s.low);}catch{}s.input.connect(s.low);},90);}}ramp(s.low.gain,t,-tone*.03,.02);ramp(s.high.gain,t,tone*.06,.02);
         // TRACE DRIVE-02: DRIVE 0 = the old clean path alone; above 0 the delayed clean copy blends into the drive (fully driven from 15).
-        /* TRACE BEAT-FX-01: RAVE on a drum = more DRIVE and a harder curve (x3 at DEPTH 100); on the kick less of the clean body stays under it */
-        const KD=s.kDrive,rv=ab||key==='bass'||key==='acid2'?0:bfxRave(key),kx=1+rv/50,m=Math.min(1,drv/15)*(KD?KD.mMax+(1-KD.mMax)*rv/170:1),on=drv>0;ramp(s.dry.gain,t,on?0:1,.03);ramp(s.dryD.gain,t,on?1-m:0,.03);ramp(s.wet.gain,t,on?m/(1+drv*.013)*(s.wetTrim||1)*(1+rv/100*({snare:.45,clap:.45,hat:.1}[key]||0)):0,.03);if(s.subG)ramp(s.subG.gain,t,on?1:0,.03);
+        const KD=s.kDrive,m=Math.min(1,drv/15)*(KD?KD.mMax:1),on=drv>0;ramp(s.dry.gain,t,on?0:1,.03);ramp(s.dryD.gain,t,on?1-m:0,.03);ramp(s.wet.gain,t,on?m/(1+drv*.013)*(s.wetTrim||1):0,.03);if(s.subG)ramp(s.subG.gain,t,on?1:0,.03);
         if(on&&!s.shaperOn){for(const[a,b]of s.driveIn)a.connect(b);s.shaperOn=true;}else if(!on&&s.shaperOn){s.shaperOn=false;setTimeout(()=>{if(!s.shaperOn)for(const[a,b]of s.driveIn)try{a.disconnect(b);}catch{}},150);}
-        if(on&&s.drv!==drv+'|'+kx){s.drv=drv+'|'+kx;s.shaper.curve=stripDriveCurve(drv,(KD?KD.k:.06)*kx);}
+        if(on&&s.drv!==drv){s.drv=drv;s.shaper.curve=stripDriveCurve(drv,KD?KD.k:.06);}
         if(s.pan)ramp(s.pan.pan,t,Math.max(-1,Math.min(1,pan/100)),.02);
-        if(s.echo){if(!th[key+':echo'])ramp(s.echo.gain,t,ab?0:bfxSend(key,'echo')/100*.7,.02);if(!th[key+':space'])ramp(s.space.gain,t,ab?0:bfxSend(key,'space')/100*.9,.02);}
+        /* TRACE COLOR-FX-01: ECHO / SPACE: the COLOR knob sends the channel into the echo / reverb through its own tone filter:
+         * left = low-pass (the low end echoes / rings, a kick's body too), right = high-pass (only the top). Idle: a 250 Hz cut for throws. */
+        if(s.echo){const ce=ab?0:cfxAmt(c,'echo'),cs=ab?0:cfxAmt(c,'space'),cv=ce||cs,ft=cv<0?'lowpass':'highpass',fq=cv<0?(ce?1100:1400):cv>0?(ce?900:700):250;
+          if(s.cF){if(s.cF.type!==ft)s.cF.type=ft;ramp(s.cF.frequency,t,fq,.02);}
+          if(!th[key+':echo'])ramp(s.echo.gain,t,ab?0:cfxSend(c,'echo'),.02);if(!th[key+':space'])ramp(s.space.gain,t,ab?0:cfxSend(c,'space'),.02);}
+        /* RAVE: DIRT (left) = drive into a low-pass that darkens as it grows; CRUSH (right) = quantized into a high-pass that rises */
+        if(s.cxPre){const cr=ab?0:cfxAmt(c,'rave'),a=Math.abs(cr)/100,dirt=cr<0;
+          ramp(s.cxDirtG.gain,t,a&&dirt?1:0,.01);ramp(s.cxCrushG.gain,t,a&&!dirt?1:0,.01);ramp(s.cxPre.gain,t,a?(dirt?1+a*16:1+a*1.2):0,.02);
+          const ft=dirt?'lowpass':'highpass';if(s.cxF.type!==ft)s.cxF.type=ft;ramp(s.cxF.frequency,t,dirt?7000*Math.pow(.35,a):60*Math.pow(10,a),.02);
+          ramp(s.cxWet.gain,t,Math.sqrt(a)*(dirt?.3:1.2),.02);ramp(s.cxDry.gain,t,(1-a)*(1-a),.02);}   // the effect takes over fast: half way = mostly effect
         if(s.eqL){const g=v=>ab?0:v<=-26?-48:v;ramp(s.eqL.gain,t,g(c.lo??0),.008);ramp(s.eqM.gain,t,g(c.mid??0),.008);ramp(s.eqH.gain,t,g(c.hi??0),.008);}};
       for(const k of ['kick','snare','hat','clap'])set(n.strips[k],M[k],k);set(n.bassStrip,M.bass,'bass');if(n.strip2)set(n.strip2,M.acid2,'acid2');}
     // TRACE PERF-ENG-01: PERFORM kills (low / high shelves, -40 dB while held) and the master filter ribbon
@@ -1920,7 +1937,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       const t=this.ctx.currentTime,key=track+':'+kind;this.throws??={};if(on)this.throws[key]=true;else delete this.throws[key];
       const p=kind==='echo'?s.echo.gain:s.space.gain;hold(p,t);
       if(on)p.setTargetAtTime(kind==='echo'?.95:1,t,.01);
-      else p.setTargetAtTime(this.abOriginal?0:bfxSend(track,kind)/100*(kind==='echo'?.7:.9),t,.08);
+      else{const c=(this.sectionMix||this.getState().mixer||{})[track]||{};p.setTargetAtTime(this.abOriginal?0:cfxSend(c,kind),t,.08);}
       if(kind==='echo'){const any=Object.keys(this.throws).some(k=>k.endsWith(':echo'));this.fxHold('throw',any?{fb:.55}:null,t);}}
     // TRACE STAB-01: live and recorded stabs.
     stabDown(note,shape,time){/* TRACE NO-STAB-01: stabs retired; recorded stabs stay in saved loops but never sound */return null;if(!this.ctx)return null;const n=this.nodes,v=n.stabVoice;time=this.safeTime(time);
@@ -2153,7 +2170,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
       // TRACE ECHO-02 / SPACE-02: FDBK 100 was a feedback of exactly 1.0 (the echo never died: -16 dB, then still -23.5 dB 10 s after the music stopped); up to 50 as before, then up to .85.
       // SPACE at 100 was only ~-11 dB under the dry 303; now up to ~-3 dB, on a curve so the low settings stay gentle.
       /* TRACE BEAT-FX-01: the echo's time is the unit's BEAT and its repeats grow with DEPTH (.35 to .65); the 303-only send is gone */
-      const be=bfxNow().echo;let sendD=0,sendR=0,fb=.35+be.depth/100*.3,dt=60/st.bpm*(BFX_MULT[be.beat]||.75);
+      const cf=cfxNow();let sendD=0,sendR=0,fb=.5,dt=60/st.bpm*(CFX_MULT[cf.beat]||.75);   // TRACE COLOR-FX-01: dub echo, time = BEAT
       for(const v of (this.fxHolds||new Map()).values()){if(v.sendD!=null)sendD=Math.max(sendD,v.sendD);if(v.sendR!=null)sendR=Math.max(sendR,v.sendR);if(v.fb!=null)fb=Math.max(fb,v.fb);if(v.dt!=null)dt=v.dt;}
       fb=Math.min(fb,.9);const up=fb>n.delayFeedback.gain.value+.01;ramp(n.sendDelay.gain,t,sendD,.02);ramp(n.sendReverb.gain,t,sendR,.02);ramp(n.delayFeedback.gain,t,fb,up?.02:.35);ramp(n.delay.delayTime,t,Math.min(1.9,dt),.03);if(n.pp){ramp(n.pp.fb.gain,t,fb,up?.02:.35);ramp(n.pp.delay.delayTime,t,Math.min(1.9,dt),.03);}}
     applyQfx(t=this.ctx?.currentTime){
@@ -2266,8 +2283,9 @@ function pushHistoryDebounced(){clearTimeout(pushHistoryDebounced.timer);pushHis
 function commit(render=true){saveStateDebounced();pushHistory();if(render)refreshUI();}
 function mutateState(fn,render=true){fn();commit(render);}
 /* TRACE BEAT-FX-01 (build 39): the BEAT FX unit's controls (MIXER on the phone, FX on the web, MIDI knobs). */
-function bfxSet(fn,save=true){const b=APP.state.bfx||(APP.state.bfx=C.cleanBfx(null));fn(b);if(b.glue)b.glue.to='master';engine.applyBfx?.();if(save)commit(false);}
-function bfxKnob(kind,v){bfxSet(b=>{b[kind].depth=Math.round(Math.max(0,Math.min(1,v))*100);b[kind].on=v>.02;},false);midiUiSync();}
+/* TRACE COLOR-FX-01 (build 40): the COLOR FX controls (MIXER on the phone, BEAT FX block on the web, MIDI). */
+function cfxSet(fn,save=true){const c=APP.state.cfx||(APP.state.cfx=C.cleanCfx(null));fn(c);engine.applyCfx?.();if(save)commit(false);}
+function cfxKnob(type,t,v){if(APP.state.cfx.type!==type)cfxSet(c=>{c.type=type;},false);activeMix()[t].filter=-Math.round(Math.max(0,Math.min(1,v))*100);engine.applyCfx?.();midiUiSync();}
 /* TRACE CLEAR-ALL-01 (build 39): the whole song back to a fresh start: every pattern, sound, mix and FX setting, the song,
  * moments and loops. UNDO brings it all back. Kept: the MIDI map (it belongs to the controller) and the stored samples and
  * vocals (no lane uses them until they are picked again). The transport keeps running. */
@@ -2276,9 +2294,9 @@ function clearAll(){
   APP.state=C.validateState(C.defaultState());APP.state.midiMap=midiMap;   // validated: the same shape as a loaded project (moments etc.)
   r.pendingPattern=null;r.pendingMix=null;r.pendingMoment=null;r.lockTarget=null;r.pendingKick=null;if(r.editStep)r.editStep.idx=0;
   engine.sectionMix=null;try{for(const k of Object.keys(engine.throws||{})){const [t,kind]=k.split(':');engine.throwSend(t,kind,false);}}catch(e){}
-  engine.applySound?.();engine.applyBfx?.();commit(true);toast('CLEARED · UNDO brings it all back',3200);}
-function undo(){clearTimeout(pushHistoryDebounced.timer);pushHistory();const h=APP.runtime.history;if(h.undo.length<2)return toast('NOTHING TO UNDO');stopForEdit();h.redo.push(h.undo.pop());APP.state=C.validateState(JSON.parse(h.undo.at(-1)));engine.applyBfx?.();refreshUI();saveStateDebounced();toast('UNDO');}
-function redo(){const h=APP.runtime.history;if(!h.redo.length)return toast('NOTHING TO REDO');stopForEdit();const s=h.redo.pop();h.undo.push(s);APP.state=C.validateState(JSON.parse(s));engine.applyBfx?.();refreshUI();saveStateDebounced();toast('REDO');}
+  engine.applySound?.();engine.applyCfx?.();commit(true);toast('CLEARED · UNDO brings it all back',3200);}
+function undo(){clearTimeout(pushHistoryDebounced.timer);pushHistory();const h=APP.runtime.history;if(h.undo.length<2)return toast('NOTHING TO UNDO');stopForEdit();h.redo.push(h.undo.pop());APP.state=C.validateState(JSON.parse(h.undo.at(-1)));engine.applyCfx?.();refreshUI();saveStateDebounced();toast('UNDO');}
+function redo(){const h=APP.runtime.history;if(!h.redo.length)return toast('NOTHING TO REDO');stopForEdit();const s=h.redo.pop();h.undo.push(s);APP.state=C.validateState(JSON.parse(s));engine.applyCfx?.();refreshUI();saveStateDebounced();toast('REDO');}
 function stopForEdit(){/* TRACE NEVER-STOP-01: edits apply live; the song reads the arrangement on every step. */}
 function bytesToBase64(bytes){const a=new Uint8Array(bytes);let out='';for(let i=0;i<a.length;i+=24576){let s='';for(const v of a.subarray(i,i+24576))s+=String.fromCharCode(v);out+=btoa(s);}return out;}
 function base64ToBytes(str){if(typeof str!=='string')throw new Error('Invalid embedded audio.');const s=atob(str),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a.buffer;}
@@ -2562,7 +2580,7 @@ function wireStepPointers(){const grid=$('seq-grid');
 const FADER_DEFS={
   syn:[['cutoff','CUT'],['res','RES'],['env','ENV'],['decay','DEC'],['accent','ACC'],['lfoRate','RATE'],['lfoAmt','AMT'],['drive','DRV'],['porta','PRT'],['unison','UNI'],['detune','DET'],['sub','SUB'],['chorus','CHR'],['crush','CRU']],
   drm:[['kick','tune','PITCH'],['kick','decay','DECAY'],['kick','punch','PUNCH'],['kick','trans','TRANS'],['kick','tone','TONE'],['snare','snap','SNARE'],['hat','decay','HAT'],['clap','decay','CLAP']],
-  fx:[['vol','MSTR']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
+  fx:[['vol','MSTR'],['glue','GLUE']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
 };
 /* Horizontal parameter controls are implemented in touch.js. */
 function prDraw(){const cv=$('pr-canvas');if(!cv||!PR.active)return;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const dpr=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);PR.rowH=h/PR.numVis;const p=APP.state.patterns[APP.state.currentPattern],W=prWin(p),sw=(w-PR.keyW)/W.cols;
@@ -3395,7 +3413,7 @@ function setupFaders() {
     }
     if (more) parent.after(more);
   }
-  bfxWebBuild();
+  cfxWebBuild();
 
   syncFadersFromState();
 }
@@ -4190,7 +4208,7 @@ function buildDock(){
   // MIX
   const mixRows=buildConsole();
   const msl=textNode('div','','pd-label pd-conbar');
-  const msq=button('ON BAR',()=>{MOM.sync=!MOM.sync;try{localStorage.setItem('acidx.muteSync',MOM.sync?'1':'0');}catch{}if(!MOM.sync)momentFlushMix();syncDock();},'mini pd-msq');msq.id='pd-ms-sync';msq.title='ON BAR: while playing, mute and solo taps wait for the next bar line so they land together. NOW: instant.';const dry=button('FX OFF',()=>{bfxSet(b=>{b.echo.on=false;b.space.on=false;});bfxWebSync();toast('BEAT FX ECHO AND SPACE OFF · UNDO BRINGS THEM BACK');},'mini');dry.title='Turn the BEAT FX ECHO and SPACE off';msl.append(CON.focusBtn,dry,msq);
+  const msq=button('ON BAR',()=>{MOM.sync=!MOM.sync;try{localStorage.setItem('acidx.muteSync',MOM.sync?'1':'0');}catch{}if(!MOM.sync)momentFlushMix();syncDock();},'mini pd-msq');msq.id='pd-ms-sync';msq.title='ON BAR: while playing, mute and solo taps wait for the next bar line so they land together. NOW: instant.';const dry=button('COLOR OFF',()=>{const m=activeMix();for(const t of TRACKS)m[t].filter=0;engine.applyCfx?.();commit(false);conSync();toast('EVERY COLOR KNOB TO THE MIDDLE · UNDO BRINGS THEM BACK');},'mini');dry.title='Every channel\u2019s COLOR knob back to the middle (off)';msl.append(CON.focusBtn,dry,msq);
   panes.mix.append(msl,mixRows);
   // PADS: STAB | KEYS | VOICE
   const padSeg=dockSeg([['play','PLAY'],['voice','VOICE']],()=>DOCK.pad==='voice'?'voice':'play',v=>{DOCK.pad=v;dockSavePrefs();});padSeg.id='pd-pad-seg';
@@ -4928,7 +4946,7 @@ function MIX_DEFAULT(track,k){return k==='level'?80:k==='pan'?(track==='hat'?20:
  * DECAY: drums shorter/longer (303 and TB 2: their own Decay). PITCH: semitones (drums retune, 303 / TB 2 transpose).
  * FOCUS: while a finger is on a channel fader, every other channel dips ~7 dB so you hear the change in the mix. */
 const CON={page:(()=>{try{return localStorage.getItem('acidx.conPage')||'level';}catch{return 'level';}})(),focus:(()=>{try{return localStorage.getItem('acidx.conFocus')==='1';}catch{return false;}})(),strips:[],chips:[]};
-const CON_PAGES=[['level','LEVEL'],['filter','FILTER'],['decay','DECAY'],['pitch','PITCH'],['drive','DRIVE'],['pan','PAN']];   // TRACE BEAT-FX-01: ECHO / SPACE pages gone
+const CON_PAGES=[['level','LEVEL'],['filter','COLOR'],['decay','DECAY'],['pitch','PITCH'],['drive','DRIVE'],['pan','PAN']];   // TRACE BEAT-FX-01: ECHO / SPACE pages gone
 function conSpec(t,page){
   const m=()=>activeMix()[t],acid=isAcidT(t),syn=t==='bass'?'syn':'syn2';
   if(page==='decay'&&acid)return {min:0,max:100,def:DEFAULT_SYN_DECAY,get:()=>APP.state.params[syn].decay,set:v=>{APP.state.params[syn].decay=v;engine.updateParams?.();conFaderSync();},fmt:v=>String(v)};
@@ -5461,8 +5479,8 @@ const MIDI_TARGETS=[
   ...[['cutoff','CUTOFF'],['res','RESO'],['env','ENV MOD'],['decay','DECAY'],['accent','ACCENT'],['drive','DRIVE']].map(([k,l])=>({id:'syn.'+k,label:l,group:'303 / TB 2 (selected line)',apply:v=>{synObj()[k]=Math.round(v*100);engine.updateParams?.();midiUiSync();}})),
   ...TRACK_ORDER.map(t=>({id:'lvl.'+t,label:(DOCK_NAMES[t]||t).toUpperCase()+' LEVEL',group:'Channel levels',apply:v=>{activeMix()[t].level=Math.round(v*100);engine.applyMixer?.();midiUiSync();}})),
   {id:'mfilter',label:'MASTER FILTER',group:'Performance',apply:v=>{const f=Math.round((v-.5)*200);engine.perfFilter?.(Math.abs(f)<8?0:f);}},
-  {id:'fx.delay',label:'BEAT FX ECHO (depth, 0 = off)',group:'Performance',apply:v=>bfxKnob('echo',v)},
-  {id:'fx.verb',label:'BEAT FX SPACE (depth, 0 = off)',group:'Performance',apply:v=>bfxKnob('space',v)},
+  {id:'fx.delay',label:'303 ECHO (COLOR FX, low echo)',group:'Performance',apply:v=>cfxKnob('echo','bass',v)},
+  {id:'fx.verb',label:'303 SPACE (COLOR FX, low reverb)',group:'Performance',apply:v=>cfxKnob('space','bass',v)},
   {id:'fx.vol',label:'MASTER',group:'Performance',apply:v=>{APP.state.params.fx.vol=Math.round(v*100);engine.updateParams?.();midiUiSync();}},
   {id:'joy.up',label:'JOYSTICK UP → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.up=v;joyXY();}},
   {id:'joy.down',label:'JOYSTICK DOWN → XY PAD',group:'Joystick = XY pad (FX tab)',live:true,apply:v=>{JOY.down=v;joyXY();}},
@@ -5573,7 +5591,7 @@ function keepEditInView(){
 /* TRACE FX-ONE-PLACE-01: ECHO and SPACE knobs for a channel. Turn = amount. Hold still = throw it into the
  * delay / reverb for as long as you hold. Used in MIX (every channel side by side) and under each track row. */
 function sendKnobs(t,cls){
-  const box=document.createElement('div');box.className=cls||'send-knobs';if(APP.state.bfx)return box;   // TRACE BEAT-FX-01: no per-channel sends now
+  const box=document.createElement('div');box.className=cls||'send-knobs';if(APP.state.cfx)return box;   // TRACE COLOR-FX-01: no per-channel sends (COLOR FX)
   for(const [k,label] of [['echo','ECHO'],['space','SPACE']]){
     const kn=tbKnob(label,()=>activeMix()[t][k]??0,v=>{activeMix()[t][k]=Math.round(v);engine.applyMixer?.();},{min:0,max:100,def:0,fmt:v=>v?String(Math.round(v)):'OFF',done:()=>commit(false)});
     kn.classList.add('send-knob','sk-'+k);attachThrow(kn,t,k);box.append(kn);SENDK.push(kn);}
@@ -5629,7 +5647,7 @@ const MIDI_PROFILES=[{id:'mlxd2',name:'KORG minilogue xd',match:/minilogue\s*-?\
        '16':'lvl.kick','17':'lvl.snare','18':'lvl.hat','19':'lvl.clap','39':'lvl.bass','40':'lvl.acid2','33':'fx.vol',
        '106':'fx.delay','107':'fx.delay','109':'fx.verb','110':'fx.verb','1':'joy.up','2':'joy.down',
        '48':'sel.synth','49':'sel.drum','34':'sel.pitch','35':'sel.pitch','57':'xy.mode'},
-  help:'FILTER: CUTOFF, RESONANCE, DRIVE switch → the 303 (selected line). EG: ATTACK → ACCENT, DECAY → DECAY, INT → ENV MOD. AMP EG A/D/S/R → KICK / SNARE / HATS / CLAP levels. MIXER: VCO 1 → 303 level, VCO 2 → TB 2 level, MULTI → master. DELAY depth → BEAT FX ECHO, REVERB depth → BEAT FX SPACE (all the way down = off; the channel is the one picked on MIXER). SELECTED CHANNEL: VCO 1 OCTAVE picks 303 (16′/8′) or TB 2 (4′/2′); VCO 2 OCTAVE picks KICK / SNARE / HATS / CLAP (16′ / 8′ / 4′ / 2′); the row lights up in the grid (tapping a row name selects it too). VCO 1 or VCO 2 PITCH = that channel\'s pitch (±12, centre = 0); with REC on, drum pitch moves are recorded. JOYSTICK = the XY pad in the FX tab, in every direction: push it anywhere and the sound moves like a finger on the pad, let go and it snaps back. LFO WAVE switch picks the XY mode: KAOSS / FILTER / ACID. Keys play the PLAY voice.'}];
+  help:'FILTER: CUTOFF, RESONANCE, DRIVE switch → the 303 (selected line). EG: ATTACK → ACCENT, DECAY → DECAY, INT → ENV MOD. AMP EG A/D/S/R → KICK / SNARE / HATS / CLAP levels. MIXER: VCO 1 → 303 level, VCO 2 → TB 2 level, MULTI → master. DELAY depth → 303 COLOR with ECHO picked, REVERB depth → 303 COLOR with SPACE picked (all the way down = off). SELECTED CHANNEL: VCO 1 OCTAVE picks 303 (16′/8′) or TB 2 (4′/2′); VCO 2 OCTAVE picks KICK / SNARE / HATS / CLAP (16′ / 8′ / 4′ / 2′); the row lights up in the grid (tapping a row name selects it too). VCO 1 or VCO 2 PITCH = that channel\'s pitch (±12, centre = 0); with REC on, drum pitch moves are recorded. JOYSTICK = the XY pad in the FX tab, in every direction: push it anywhere and the sound moves like a finger on the pad, let go and it snaps back. LFO WAVE switch picks the XY mode: KAOSS / FILTER / ACID. Keys play the PLAY voice.'}];
 function midiProfileOf(port){const n=port?.name||'';return MIDI_PROFILES.find(x=>x.match.test(n))||null;}
 function midiSheetOpen(){const m=$('midi-sheet');return !!m&&!m.hidden;}
 function midiUseProfile(pr,auto){MX.map={...pr.map};MX.auto=false;MX.profile=pr.id;MX.learn=null;midiSave();midiSheetSync();
@@ -5853,18 +5871,17 @@ function renderPresetList(){const el=$('preset-list');el.replaceChildren();
   const core=n=>['acid','techno'].includes(PRESET_DATA[n].type)||n==='Acid House',names=Object.keys(PRESET_DATA),more=names.filter(n=>!core(n));
   for(const n of names.filter(core))el.append(mk(n));
   if(more.length){const d=document.createElement('details');d.className='preset-more';const s=document.createElement('summary');s.textContent='Other genres ('+more.length+')';const g=document.createElement('div');g.className='preset-grid';for(const n of more)g.append(mk(n));d.append(s,g);el.append(d);}const phrases=$('phrase-preset-list');phrases.replaceChildren();for(const name of Object.keys(PHRASE_PRESETS))phrases.append(button(name,()=>applyPhrasePreset(name),'mini'));}
-/* TRACE BEAT-FX-01: the web's BEAT FX block, the same unit as the phone's MIXER: effect, channel, beat, depth, on. */
-function bfxWebBuild(){const host=$('fx-faders');if(!host||!host.after)return;let box=document.getElementById('bfx-web');if(!box){box=document.createElement('div');box.id='bfx-web';box.className='bfx-web';host.after(box);}bfxWebSync();}
-function bfxWebSync(){const box=typeof document!=='undefined'&&document.getElementById?document.getElementById('bfx-web'):null;if(!box||!box.replaceChildren)return;const b=APP.state.bfx,k=b.sel,e=b[k];box.replaceChildren();
-  const go=f=>{bfxSet(f);bfxWebSync();},row=(lab,list,cur,fn,dis)=>{const r=document.createElement('div');r.className='row-inline bfx-row';const l=document.createElement('span');l.className='small-note';l.textContent=lab;r.append(l);
-    for(const [id,t] of list){const btn=button(t,()=>fn(id));btn.classList.toggle('active',cur===id);if(dis)btn.disabled=true;r.append(btn);}box.append(r);};
-  row('EFFECT',[['echo','ECHO'],['space','SPACE'],['rave','RAVE'],['glue','GLUE']].map(([i,t])=>[i,t+(b[i].on?' ●':'')]),k,id=>go(x=>{x.sel=id;}));
-  row('TO',[['bass','303'],['acid2','TB 2'],['kick','KICK'],['snare','SNARE'],['hat','HATS'],['clap','CLAP'],['master','MASTER']],e.to,id=>go(x=>{x[k].to=id;}),k==='glue');
-  if(k==='echo'||k==='space')row(k==='echo'?'BEAT':'LENGTH',C.BFX_BEATS.map(x=>[x,x]),e.beat,id=>go(x=>{x[k].beat=id;}));
-  const r=document.createElement('div');r.className='row-inline bfx-row';const l=document.createElement('span');l.className='small-note';l.textContent='DEPTH';const rng=document.createElement('input');rng.type='range';rng.min='0';rng.max='100';rng.value=String(e.depth);
-  rng.oninput=()=>bfxSet(x=>{x[k].depth=+rng.value;},false);rng.onchange=()=>commit(false);const on=button(e.on?k.toUpperCase()+' ON':'TURN ON',()=>go(x=>{x[k].on=!x[k].on;}),'');on.classList.toggle('active',e.on);r.append(l,rng,on);box.append(r);}
+/* TRACE COLOR-FX-01: the web's COLOR FX block (the same as the phone's MIXER): the effect every COLOR knob drives, BEAT / LENGTH */
+function cfxWebBuild(){const host=$('fx-faders');if(!host||!host.after)return;let box=document.getElementById('cfx-web');if(!box){box=document.createElement('div');box.id='cfx-web';box.className='bfx-web';host.after(box);}cfxWebSync();}
+function cfxWebSync(){const box=typeof document!=='undefined'&&document.getElementById?document.getElementById('cfx-web'):null;if(!box||!box.replaceChildren)return;const c=APP.state.cfx;box.replaceChildren();
+  const go=f=>{cfxSet(f);cfxWebSync();conSync?.();},row=(lab,list,cur,fn)=>{const r=document.createElement('div');r.className='row-inline bfx-row';const l=document.createElement('span');l.className='small-note';l.textContent=lab;r.append(l);
+    for(const [id,t] of list){const btn=button(t,()=>fn(id));btn.classList.toggle('active',cur===id);r.append(btn);}box.append(r);};
+  row('COLOR FX',[['filter','FILTER'],['echo','ECHO'],['space','SPACE'],['rave','RAVE']],c.type,id=>go(x=>{x.type=id;}));
+  if(c.type==='echo')row('BEAT',C.CFX_BEATS.map(x=>[x,x]),c.beat,id=>go(x=>{x.beat=id;}));
+  if(c.type==='space')row('LENGTH',C.CFX_LENS.map(x=>[x,x.toUpperCase()]),c.len,id=>go(x=>{x.len=id;}));
+  const n=document.createElement('div');n.className='small-note';n.textContent='Each channel\u2019s COLOR knob (console) drives this effect: left = low side, right = high side, middle = off.';box.append(n);}
 function refreshUI(){
-  bfxWebSync();renderPatternBank();renderChainReadout();renderSequencerGrid();syncMuteButtons();refreshParamsToAudioAndUI();renderKickBanks();dmoSync();syncEngineUI();renderSampleBin();renderMIDIMapRows();showMissingAssets();syncDirectControls();
+  cfxWebSync();renderPatternBank();renderChainReadout();renderSequencerGrid();syncMuteButtons();refreshParamsToAudioAndUI();renderKickBanks();dmoSync();syncEngineUI();renderSampleBin();renderMIDIMapRows();showMissingAssets();syncDirectControls();
 }
 function setView(view,keepTB=false){
   if(!keepTB&&typeof TB==='object'&&TB.open)tbClose();

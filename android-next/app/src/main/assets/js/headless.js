@@ -16,6 +16,9 @@
   G.reportError = e => { console.error(e); emit('error', { text: String((e && e.message) || e) }); };
   const val = name => { try { return ev(name); } catch (e) { return undefined; } };
 
+  /* TRACE ONE-SPOT-01 (build 40): the JAM lane knobs leave out FILTER and LEVEL: the MIXER's COLOR knob and fader are their one
+   * place now. Holding a step (its per-step locks) still shows them, since those are the step's own values. */
+  const laneKnobs = S => [...S.main, ...S.extra].filter(k => S.held || (k.label !== 'FILTER' && k.label !== 'LEVEL'));
   G.NATIVE = {
     ready: false,
     __dirty(what) { emit('dirty', { what }); },
@@ -82,13 +85,13 @@
     /* the lane's knobs, as its knob strip shows them */
     // TRACE PLOCK-02: while a step is held these are that step's knobs (PROB, RATCHET, then its locks), in amber
     knobs(t) {
-      const S = trkSpecsLive(t), list = [...S.main, ...S.extra].map(k => { const v = k.get(), lk = S.held && k.locked && k.locked();
+      const S = trkSpecsLive(t), list = laneKnobs(S).map(k => { const v = k.get(), lk = S.held && k.locked && k.locked();
         return Object.assign({ label: k.label, min: k.min, max: k.max, def: k.def, value: v, text: (lk ? '● ' : '') + (k.fmt ? k.fmt(v) : String(Math.round(v))) }, S.held ? { hue: lk ? LOCK_AMBER : '#b07a30' } : {}); });
       if (S.held && list[0]) list[0].panelTitle = (DOCK_NAMES[t] || t).toUpperCase() + ' · STEP ' + (S.held.idx + 1) + ' · LOCKS  —  tap the step to finish';
       return list;
     },
-    setKnob(t, i, v) { const S = trkSpecsLive(t), k = [...S.main, ...S.extra][i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
-    resetKnob(t, i) { const S = trkSpecsLive(t), k = [...S.main, ...S.extra][i]; if (!k) return; if (S.held && k.clear) k.clear(); else k.set(k.def); commit(false); },
+    setKnob(t, i, v) { const S = trkSpecsLive(t), k = laneKnobs(S)[i]; if (k) k.set(Math.round(Math.max(k.min, Math.min(k.max, v)))); },
+    resetKnob(t, i) { const S = trkSpecsLive(t), k = laneKnobs(S)[i]; if (!k) return; if (S.held && k.clear) k.clear(); else k.set(k.def); commit(false); },
     stepHold(t, idx) {   // a long press on a JAM step: its knobs take over the lane knobs until the step is tapped again
       const r = APP.runtime, h = r.lockTarget;
       r.lockTarget = h && h.track === t && h.idx === idx ? null : { track: t, idx };

@@ -6,7 +6,8 @@
  *   btn   {r:[col,row,w,h], label, sub, hue, on, dim, blink, style, tap, hold}
  *   pad   {r, label, sub, hue, split, latch, down:'..{pid}..{y}..', up:'..{pid}..'}       (multi-touch)
  *   fader {r, id, label, hue, min, max, def, value, text, set:'..{v}..', done}             (vertical, relative drag)
- *   knob  {r, id, label, hue, min, max, def, value, text, set, done, span?}   (span: dp of drag for the whole range, default 170)
+ *   knob  {r, id, label, hue, min, max, def, value, text, set, done, span?, mid?}   (span: dp of drag for the whole turn, default 170;
+ *         mid: the value at 12 o'clock, each half of the turn covering its side; a knob with mid or min < 0 draws its arc from the centre)
  *   xy    {r, x, y, hue, label, down:'..{x}..{y}..', move, up}
  *   cells {r, wrap, ph, cells:[{text, on, acc, sld, cur, off, dim}], tap:'..{i}..'}
  *   text  {r, text, hue, size, align}
@@ -109,22 +110,23 @@
   const originalApplyRave = engine.applyRave;
   engine.applyRave = function(t, p) {
     originalApplyRave.call(this, t, p);
-    const gl = bfxGlue();   // TRACE BEAT-FX-01: GLUE is in the BEAT FX unit now
+    const gl = p.fx.glue ?? 0;   // TRACE COLOR-FX-01: the MIXER's GLUE knob
     // Native Param::insert replaces same-type events at identical time, so
     // this replaces the old trim target without another audio graph or clock.
     if (UI.mixLevelMode !== 'classic' && gl !== GLUE_REF && this.nodes.glueOut)
       this.nodes.glueOut.gain.setTargetAtTime(glueSteadyTrim(gl), t, .05);
   };
 
-  // ---------------- MIXER (TRACE DJM-MIX-01, build 39): DJM-style channel strips + the BEAT FX unit ----------------
-  // One column per instrument, like the channels of a DJM-2000: its sound (tap = pick another, full size), HI / MID / LOW
-  // (all the way left = KILL), COLOR (left = low-pass, right = high-pass), the fader, M and S, and FX (this channel goes to the
-  // BEAT FX). Under them the BEAT FX: the effect, its BEAT, DEPTH and ON. Pan, tone, drive, decay and pitch stay on the JAM knobs.
+  // ---------------- MIXER (TRACE DJM-MIX-01, build 39; COLOR-FX-01, build 40): DJM-style channel strips + SOUND COLOR FX ----------------
+  // One column per instrument, like the channels of a DJM: its sound (tap = pick another, full size), HI / MID / LOW (0 dB at
+  // 12 o'clock, all the way left = KILL), COLOR, the fader, M and S. Under them: which effect every COLOR knob drives (FILTER,
+  // ECHO, SPACE, RAVE) and that effect's BEAT / LENGTH. A knob stays where it is when the effect changes: it drives the new
+  // one, and the old one is off. Master: GLUE and the MASTER fader. Tone, drive, decay, pitch, pan stay on the JAM knobs.
   const STRIP_NAMES = { bass: '303', acid2: 'TB 2', kick: 'KICK', snare: 'SNARE', hat: 'HATS', clap: 'CLAP' };
-  const BFX_NAMES = { echo: 'ECHO', space: 'SPACE', rave: 'RAVE', glue: 'GLUE' };
-  const BFX_HUE = { echo: '#3fd0e6', space: '#a58bff', rave: '#ff7a1a', glue: '#ffd23f' };
-  const BFX_HELP = { rave: 'RAVE · distortion on the channel picked with FX (ALL = every channel) · DEPTH = how dirty', glue: 'GLUE · squeezes the whole mix together, denser at the same volume · DEPTH = how much' };
-  const bfxTo = to => to === 'master' ? 'ALL' : STRIP_NAMES[to] || to;
+  const CFX_NAMES = { filter: 'FILTER', echo: 'ECHO', space: 'SPACE', rave: 'RAVE' };
+  const CFX_HUE = { filter: '#b8ff00', echo: '#3fd0e6', space: '#a58bff', rave: '#ff7a1a' };
+  const CFX_SIDES = { filter: ['LP', 'HP'], echo: ['LOW', 'HIGH'], space: ['LOW', 'HIGH'], rave: ['DIRT', 'CRUSH'] };
+  const CFX_HELP = { filter: 'FILTER · COLOR left = low-pass, right = high-pass, middle = off', rave: 'RAVE · COLOR left = DIRT (heavy drive), right = CRUSH (bit-crushed, thinner), middle = off' };
   function soundName(t) {
     const S = APP.state;
     if (t === 'bass' || t === 'acid2') { const p = S.params[t === 'bass' ? 'syn' : 'syn2']; return (p.wave === 'square' ? 'SQUARE' : 'SAW') + ({ bandpass: ' BP', highpass: ' HP' }[p.filterType] || ''); }
@@ -132,7 +134,7 @@
     const L = ACID_DRUM_MODELS[t] || [], id = acidDrumModel(t, S.params.drm); return String((L.find(m => m.id === id) || L[0] || {}).name || '').toUpperCase();
   }
   const eqText = v => v <= -26 ? 'KILL' : (v > 0 ? '+' : '') + Math.round(v);
-  const colorText = v => !v ? 'OFF' : (v < 0 ? 'LP ' : 'HP ') + Math.abs(Math.round(v));
+  const colorText = (v, k) => !v ? 'OFF' : CFX_SIDES[k][v < 0 ? 0 : 1] + ' ' + Math.abs(Math.round(v));
   function mixFader(t, page, r, o) {
     const sp = mixSpec(t, page), v = sp.get();
     return Object.assign({ t: 'fader', r, id: 'mix.' + t + '.' + page, label: '', hue: hue(t), min: sp.min, max: sp.max, def: sp.def, value: v, text: sp.fmt(v),
@@ -149,32 +151,30 @@
     return { t: 'fader', r, id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' };
   }
   function mix() {
-    const S = APP.state, m = activeMix(), b = S.bfx, k = b.sel, e = b[k], h = BFX_HUE[k], glue = k === 'glue', items = [];
+    const S = APP.state, m = activeMix(), cf = S.cfx, k = cf.type, h = CFX_HUE[k], items = [];
     TRACK_ORDER.forEach((t, j) => {
       const c = j * 2, ch = m[t] || {};
       items.push(B([c, 0, 2, 1], STRIP_NAMES[t], 'NATIVE.soundOpen(' + q(t) + ')', { hue: hue(t), sub: soundName(t) + ' ›', dim: !!S.mutes[t] }));
       [['hi', 'HI'], ['mid', 'MID'], ['lo', 'LOW']].forEach(([band, l], i) => { const v = ch[band] ?? 0;
-        items.push({ t: 'knob', r: [c, 1 + i, 2, 1], id: 'eq.' + t + '.' + band, label: l, hue: v <= -26 ? RED : hue(t), min: -26, max: 6, def: 0, span: 110, value: v, text: eqText(v),
+        items.push({ t: 'knob', r: [c, 1 + i, 2, 1], id: 'eq.' + t + '.' + band, label: l, hue: v <= -26 ? RED : hue(t), min: -26, max: 6, mid: 0, def: 0, span: 140, value: v, text: eqText(v),
           set: 'NATIVE.mixEq(' + q(t) + ',' + q(band) + ',{v})', done: 'commit(false)' }); });
-      const fl = ch.filter ?? 0;
-      items.push({ t: 'knob', r: [c, 4, 2, 1], id: 'color.' + t, label: 'COLOR', hue: hue(t), min: -100, max: 100, def: 0, value: fl, text: colorText(fl), set: 'NATIVE.mixCellSet(' + q(t) + ',"filter",{v})', done: 'commit(false)' });
+      const fl = ch.filter ?? 0;   // TRACE COLOR-FX-01: one knob per channel, it drives whichever effect is picked below
+      items.push({ t: 'knob', r: [c, 4, 2, 1], id: 'color.' + t, label: CFX_NAMES[k], hue: fl ? h : hue(t), min: -100, max: 100, mid: 0, def: 0, value: fl, text: colorText(fl, k), set: 'NATIVE.mixCellSet(' + q(t) + ',"filter",{v})', done: 'commit(false)' });
       items.push(mixFader(t, 'level', [c, 5, 2, 2]));
       items.push(...mixMS(t, [c, 7, 2, 1], [c, 8, 2, 1]));   // TRACE MS-EXCL-01: full strip width, a row each
-      const tgt = !glue && e.to === t;
-      items.push(B([c, 9, 2, 1], 'FX', glue ? 'NATIVE.bfxTo("master")' : 'NATIVE.bfxTo(' + q(t) + ')', { style: 'chip', on: tgt, hue: h, ghost: glue, sub: tgt ? BFX_NAMES[k] : '', fast: true }));
     });
     items.push(T([12, 0, 2, 1], 'MASTER', { hue: '#ffb347', size: 10, align: 'c' }));
-    items.push(mixMaster([12, 1, 2, 6]));
+    const gl = S.params.fx.glue ?? 0;   // TRACE COLOR-FX-01: the master compressor, one knob, here only
+    items.push({ t: 'knob', r: [12, 1, 2, 2], id: 'mix.glue', label: 'GLUE', hue: '#ffd23f', min: 0, max: 100, def: 35, value: gl, text: gl ? String(Math.round(gl)) : 'OFF', set: 'NATIVE.setFx("glue",{v})', done: 'commit(false)' });
+    items.push(mixMaster([12, 3, 2, 4]));
     items.push(B([12, 7, 2, 2], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip', sub: 'M / S', fast: true }));
-    items.push(B([12, 9, 2, 1], 'ALL', 'NATIVE.bfxTo("master")', { style: 'chip', on: e.to === 'master', hue: h, sub: e.to === 'master' ? BFX_NAMES[k] : '', fast: true }));
-    // BEAT FX: pick the effect (a lit dot = it is running), its BEAT, DEPTH and ON
-    ['echo', 'space', 'rave', 'glue'].forEach((x, i) => items.push(B([i * 2, 10, 2, 1], BFX_NAMES[x], 'NATIVE.bfxSel(' + q(x) + ')',
-      { on: k === x, hue: BFX_HUE[x], sub: b[x].on ? '● ' + bfxTo(b[x].to) : 'off', fast: true })));
-    if (k === 'echo' || k === 'space') C.BFX_BEATS.forEach((x, i) => items.push(B([i * 1.6, 11, 1.6, 1], x, 'NATIVE.bfxBeat(' + q(x) + ')', { style: 'chip', on: e.beat === x, hue: h, sub: i ? '' : k === 'echo' ? 'BEAT' : 'LENGTH', fast: true })));
-    else items.push(T([0, 11, 8, 1], BFX_HELP[k], { size: 9, hue: DIM, wrap: true }));
-    items.push({ t: 'knob', r: [8, 10, 3, 2], id: 'bfx.depth.' + k, label: BFX_NAMES[k] + ' DEPTH', hue: h, min: 0, max: 100, def: C.BFX_DEF[k].depth, value: e.depth, text: String(e.depth), set: 'NATIVE.bfxDepth({v})', done: 'commit(false)' });
-    items.push(B([11, 10, 3, 2], e.on ? 'ON' : 'OFF', 'NATIVE.bfxOn()', { on: e.on, hue: h, sub: BFX_NAMES[k] + ' → ' + bfxTo(e.to), fast: true }));
-    return { cols: 14, rows: [42, 0, 0, 0, 0, 0, 0, 40, 40, 36, 44, 44], full: true, items };
+    // COLOR FX: which effect every channel's COLOR knob drives, then its BEAT / LENGTH
+    ['filter', 'echo', 'space', 'rave'].forEach((x, i) => items.push(B([i * 3.5, 9, 3.5, 1], CFX_NAMES[x], 'NATIVE.cfxType(' + q(x) + ')',
+      { on: k === x, hue: CFX_HUE[x], sub: k === x ? 'ON THE COLOR KNOBS' : '', fast: true })));
+    if (k === 'echo') { items.push(T([0, 10, 2, 1], 'ECHO TIME', { size: 9, hue: DIM })); C.CFX_BEATS.forEach((x, i) => items.push(B([2 + i * 3, 10, 3, 1], x + ' BEAT', 'NATIVE.cfxBeat(' + q(x) + ')', { style: 'chip', on: cf.beat === x, hue: h, fast: true }))); }
+    else if (k === 'space') { items.push(T([0, 10, 2, 1], 'REVERB', { size: 9, hue: DIM })); C.CFX_LENS.forEach((x, i) => items.push(B([2 + i * 4, 10, 4, 1], x.toUpperCase(), 'NATIVE.cfxLen(' + q(x) + ')', { style: 'chip', on: cf.len === x, hue: h, fast: true }))); }
+    else items.push(T([0, 10, 14, 1], CFX_HELP[k], { size: 9.5, hue: DIM, wrap: true }));
+    return { cols: 14, rows: [42, 0, 0, 0, 0, 0, 0, 40, 40, 46, 40], full: true, items };
   }
 
   // ---------------- SOUND sheet (TRACE DJM-MIX-01): a channel's sound, picked full size from the MIXER ----------------
@@ -192,7 +192,7 @@
       items.push(T([0, r, 12, 1], 'CUTOFF, RESO, ENV MOD, DECAY, ACCENT and DRIVE are on the ' + STRIP_NAMES[t] + ' knobs on JAM (and on TB).', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(44);
       return { cols: 12, rows, items };
     }
-    const L = ACID_DRUM_MODELS[t] || [], cur = acidDrumModel(t, S.params.drm);
+    const L = (ACID_DRUM_MODELS[t] || []).filter(x => !x.hide), cur = acidDrumModel(t, S.params.drm);
     if (S.sampleRefs[t]) {
       const nm = (S.samplesMeta[t] && S.samplesMeta[t].name) || 'a sample';
       items.push(T([0, r, 8.5, 1], 'The ' + STRIP_NAMES[t] + ' lane is playing ' + nm + ', not these sounds.', { size: 9.5, hue: '#ffffff', wrap: true }));
@@ -525,12 +525,10 @@
     drumSet(t, id) { drumModelSet(t, id); },
     synFilter(cat, f) { if (!['syn', 'syn2'].includes(cat) || !['lowpass', 'bandpass', 'highpass'].includes(f)) return; APP.state.params[cat].filterType = f; if (engine.ctx) engine.updateParams(); commit(false); },
     mixEq(t, band, v) { const m = activeMix(); if (!m[t] || !['hi', 'mid', 'lo'].includes(band) || !Number.isFinite(v)) return; m[t][band] = Math.round(Math.max(-26, Math.min(6, v))); if (engine.ctx) engine.applyMixer(); },
-    // BEAT FX (TRACE BEAT-FX-01)
-    bfxSel(k) { if (C.BFX_KINDS.includes(k)) bfxSet(b => { b.sel = k; }); },
-    bfxTo(to) { if (!C.BFX_TO.includes(to)) return; const k = APP.state.bfx.sel; if (k === 'glue' && to !== 'master') { toast('GLUE ALWAYS WORKS ON THE WHOLE MIX'); return; } bfxSet(b => { b[k].to = to; }); },
-    bfxBeat(x) { if (C.BFX_BEATS.includes(x)) bfxSet(b => { b[b.sel].beat = x; }); },
-    bfxDepth(v) { if (Number.isFinite(v)) bfxSet(b => { b[b.sel].depth = Math.round(Math.max(0, Math.min(100, v))); }, false); },
-    bfxOn() { run(async () => { await ensureAudio(); bfxSet(b => { b[b.sel].on = !b[b.sel].on; }); })(); },
+    // COLOR FX (TRACE COLOR-FX-01)
+    cfxType(k) { if (C.CFX_TYPES.includes(k)) cfxSet(c => { c.type = k; }); },
+    cfxBeat(x) { if (C.CFX_BEATS.includes(x)) cfxSet(c => { c.beat = x; }); },
+    cfxLen(x) { if (C.CFX_LENS.includes(x)) cfxSet(c => { c.len = x; }); },
     clearAll() { clearAll(); },
     // MIX
     mixCellSet(t, page, v) {

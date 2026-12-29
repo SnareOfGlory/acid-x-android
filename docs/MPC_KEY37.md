@@ -396,3 +396,34 @@ Checked against the code and against renders from the engine itself (the analyse
 - Undo / redo now re-apply the mixer and BEAT FX to the audio (the phone's refreshUI is a stub, so they didn't before).
 - Web: the FX module is BEAT FX + MASTER (the same unit: effect, TO, BEAT / LENGTH, DEPTH, ON); per-channel ECHO / SPACE
   knobs, the ECHO / SPACE console pages and the TB ECHO knob are gone; DRY ALL is FX OFF.
+
+## Build 40 — COLOR FX (one knob per channel), centred knobs, one place per control, kicks with punch
+
+- **COLOR-FX-01.** Build 39's BEAT FX unit (FX target buttons, effect select, DEPTH, ON) is gone: he found it confusing.
+  Now it works like a DJM's SOUND COLOR FX: one effect is picked for the whole mixer (FILTER, ECHO, SPACE, RAVE) and each
+  channel's COLOR knob (`mixer[t].filter`, 0 = off) sets how much that channel gets and which way. A knob stays where it is
+  when the effect changes: at 80 on FILTER, switching to SPACE gives SPACE 80 and the filter is off. State `cfx = {type,
+  beat, len}` (top level). FILTER: as before. ECHO / SPACE: the channel's send through its own tone filter (left = low-pass
+  1.1 / 1.4 kHz, so a kick's body echoes and rings; right = high-pass 900 / 700 Hz), send 1.1 x the knob; the shared returns'
+  low cuts went 280 / 320 Hz → 60 Hz and the repeat loop 140 → 80 Hz (the 303-only echo send keeps a 280 Hz cut, and an
+  idle channel's send filter sits at 250 Hz for throws). ECHO time = BEAT (1/4, 1/2, 3/4, 1), feedback .5; SPACE LENGTH =
+  SHORT / MID / LONG (IR size 20 / 55 / 90). RAVE: a stage after the EQ: left = DIRT (tanh drive up to x17 into a low-pass
+  7 → 2.5 kHz), right = CRUSH (12-step quantize into a high-pass 60 → 600 Hz); the effect takes over fast (dry (1-a)², wet
+  √a); no oversampling on it, so it lines up with the dry path (an oversampled shaper is 2.7 ms late and combed when mixed).
+  Measured on the kick: ECHO LOW tail −17 dB under the dry hit (build 39: mostly the click), SPACE LOW −16 dB, DIRT 100
+  +3.2 dB and correlation .80 with the dry kick, CRUSH 50 correlation .31. GLUE is a knob on the MIXER's master column
+  (`params.fx.glue`) and the 303 lines' RAVE is back to one `params.fx.rave` (build 39 files carry their GLUE / 303 RAVE
+  over). The default groove with COLOR at 0 renders identical to build 39 (kick muted: −116 dB difference).
+- **KNOB-CENTER-01.** Panel knobs take `mid` (the value at 12 o'clock, each half of the turn covering its side) and draw
+  their arc from the centre when centred (`mid` or min < 0), like the JAM knobs already did. HI / MID / LOW: 0 dB straight
+  up, +6 full right, KILL full left (140 dp for the whole turn); COLOR: OFF straight up.
+- **ONE-SPOT-01.** The JAM lane knobs drop FILTER and LEVEL (the MIXER's COLOR knob and fader are their one place; holding
+  a step still shows them for its locks) and the TB lanes' THROW pill.
+- **KICK-PUNCH-01.** The ORIGINAL kicks went through a softened home voicing (punch x.75, knock 30 darker, a 60 Hz cut on a
+  55-70 Hz note, gain .6, layered drive 25): it keeps its pitch (the 55-82 Hz weight he liked after build 24) at full
+  punch, a 35 Hz cut, gain .8, drive 40 (+1.5-2 dB). CLASSIC, 909 and 808 were nearly pure sines (90-400 Hz, the band
+  small speakers play, 15-18 dB under the sub): more 2nd harmonic, saturation, knock and pitch drop. CLASSIC knock −21 →
+  −15 dB, harmonics −18 → −11 dB, attack −47 → −25 dB; 808 attack −67 → −33 dB. Nine near-duplicates are hidden from the
+  pickers (DNB HEAVY, ROLLER, NEURO, DEEP, HOUSE, GABBER, RAW SCREECH, FAKEDROP, HARDCORE; songs using them still play
+  them): 12 kicks in CLUB and HARD; the closest pair went from 3.9 / 0.6 (spectrum / envelope dB) to 9.0 / 1.4. The kick
+  sheet's BUILD / DROP is one BUILD and one DROP beside ORIGINAL (was four of each).

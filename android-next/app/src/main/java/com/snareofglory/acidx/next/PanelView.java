@@ -368,15 +368,34 @@ final class PanelView extends View {
         Ui.center(c, it.optString("label"), cx, rc.bottom - Ui.dp(8), txt);
     }
 
+    // TRACE KNOB-CENTER-01 (build 40): a knob with "mid" puts that value at 12 o'clock, like a real mixer's EQ (0 dB at the top
+    // even though the range is -26..+6): each half of the turn covers its own side. Position 0..1 <-> value.
+    private static double knobPos(JSONObject it, double v) {
+        double min = it.optDouble("min", 0), max = it.optDouble("max", 100);
+        if (!it.has("mid")) return (v - min) / Math.max(1e-9, max - min);
+        double mid = it.optDouble("mid", 0);
+        return v <= mid ? .5 * (v - min) / Math.max(1e-9, mid - min) : .5 + .5 * (v - mid) / Math.max(1e-9, max - mid);
+    }
+    private static double knobVal(JSONObject it, double p) {
+        double min = it.optDouble("min", 0), max = it.optDouble("max", 100);
+        p = Math.max(0, Math.min(1, p));
+        if (!it.has("mid")) return min + p * (max - min);
+        double mid = it.optDouble("mid", 0);
+        return p <= .5 ? min + (mid - min) * p / .5 : mid + (max - mid) * (p - .5) / .5;
+    }
+
     private void drawKnob(Canvas c, JSONObject it) {
         int hue = color(it, Ui.ACID);
-        double min = it.optDouble("min", 0), max = it.optDouble("max", 100), v = valueOf(it);
-        float f = (float) ((v - min) / Math.max(1e-9, max - min));
+        double min = it.optDouble("min", 0), v = valueOf(it);
+        float f = (float) knobPos(it, v);
         float r = Math.min(rc.width() * .34f, (rc.height() - Ui.dp(26)) * .5f), cx = rc.centerX(), cy = rc.top + r + Ui.dp(3);
         oval.set(cx - r, cy - r, cx + r, cy + r);
         c.drawArc(oval, 135, 270, false, ring);
         arc.setColor(hue);
-        c.drawArc(oval, 135, 270 * f, false, arc);
+        if (it.has("mid") || min < 0) {   // centred knob: the arc runs from 12 o'clock (or its zero) to the pointer, nothing at zero
+            float z = (float) knobPos(it, it.has("mid") ? it.optDouble("mid", 0) : 0);
+            c.drawArc(oval, 135 + 270 * Math.min(z, f), 270 * Math.abs(f - z), false, arc);
+        } else c.drawArc(oval, 135, 270 * f, false, arc);
         fill.setColor(0xFF1E1E24); c.drawCircle(cx, cy, r * .72f, fill);
         double a = Math.toRadians(135 + 270 * f);
         c.drawLine(cx + (float) Math.cos(a) * r * .2f, cy + (float) Math.sin(a) * r * .2f, cx + (float) Math.cos(a) * r * .62f, cy + (float) Math.sin(a) * r * .62f, ptr);
@@ -646,7 +665,8 @@ final class PanelView extends View {
             boolean mixcell = "mixcell".equals(it.optString("style"));
             if (mixcell && !t.moved) return;
             float span = "fader".equals(t.type) && !mixcell ? Math.max(Ui.dp(60), rc.height() - Ui.dp(32)) : Ui.dp((float) it.optDouble("span", 170));   // TRACE DJM-EQ-01: a knob may set its own drag length (EQ: 110 dp, so a KILL is a short flick)
-            double v = Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
+            double v = "knob".equals(t.type) && it.has("mid") ? Math.round(knobVal(it, knobPos(it, t.v0) + (t.y0 - y) / span))   // KNOB-CENTER-01: drag in turn, not in value
+                    : Math.round(Math.max(min, Math.min(max, t.v0 + (t.y0 - y) / span * (max - min))));
             if (v != t.lastV) { t.lastV = v; live.put(t.key, v); fire(it.optString("set").replace("{v}", num(v))); invalidate(); }
         } else if ("wave".equals(t.type) && t.mark >= 0) {
             rect(it, rc);

@@ -11,20 +11,25 @@
  * No noise burst, no click layer, no attack faster than 1 ms, and every envelope lands on exactly 0 before its
  * oscillator stops: the hit is the pitch drop and the knock, nothing ticks.
  * Knobs: TUNE = pitch in semitones from the kick's own note, DECAY = length, TONE = knock brightness,
- *   PUNCH = knock level (hard kicks: how hard the tail is driven), TRANS = how far the pitch drops (the attack). */
+ *   PUNCH = knock level (hard kicks: how hard the tail is driven), TRANS = how far the pitch drops (the attack).
+ * KICK-PUNCH-01 (build 40): he heard no punch or bass without turning DRIVE all the way up. The ORIGINAL kicks went through
+ *   a softened home voicing (punch x.75, knock 30 darker, 60 Hz low cut on a 55-70 Hz note, gain .6): it keeps its pitch
+ *   (the 55-82 Hz weight he liked) but plays at full punch, a 35 Hz cut and gain .8. CLASSIC, 909 and 808 were almost a
+ *   pure sine (90-400 Hz 15-18 dB under the sub, the band small speakers play); their 2nd harmonic, saturation, knock and
+ *   pitch drop are up: CLASSIC knock -21 -> -15 dB, harmonics -18 -> -11 dB, attack -47 -> -25 dB. */
 (()=>{
 const L=(f0,a1,t1,a2,t2,subT,subP,sub2,subSat,sh,pDrive,pHP,pLP,pLvl,pT,pP,tail,tLvl,mud,pres,clip)=>({f0,a1,t1,a2,t2,subT,subP,sub2,subSat,sh,pDrive,pHP,pLP,pLvl,pT,pP,tail,tLvl,mud,pres,clip});
 const H=(f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pre2Db,hardClip,lpHz,midHz,midDb,subLvl,bend)=>({hard:1,f0,sweep,sweepT,tailLen,fadeT,g1,pre1Hz,pre1Q,pre1Db,g2,pre2Hz,pre2Q,pre2Db,hardClip,lpHz,midHz,midDb,subLvl,bend});
 // pitch: f0 (1 + a1 e^(-t/t1) + a2 e^(-t/t2)), t in ms. weight: exp(-(t/subT)^subP). punch: exp(-(t/pT)^pP).
 const K={
   //            f0     a1  t1   a2  t2  subT  subP sub2 subSat shaper  pDrv pHP  pLP  pLvl pT    pP   tail     tLvl  mud  pres clip
-  classic:   L(47.1,  3.6, 4,  .50, 10, .260, 1.5, .12, 1.3, 'round',  2.4, 100, 1800, .80, .070, 1.3, 'dry',    0,   -2,   0,  1.4),
+  classic:   L(47.1,  5.0, 6,  .50, 12, .260, 1.5, .55, 3.0, 'round',  7,   120, 3400,1.35, .075, 1.3, 'dry',    0,   -2,   1.5,1.7),
   dnbpunch:  L(61.7,  5.0, 2,  .35,  6, .090, 2.4, .25, 2.4, 'clip',   7,   140, 3500,1.05, .060, 1.4, 'dry',    0,   -1.5, 2,  2.6),
   dnbheavy:  L(46.2,  3.6, 4,  .45, 10, .200, 2.2, .45, 3.0, 'thud',  10,    90, 1400, .90, .110, 1.4, 'dry',    0,   -1, -.5,  2.4),
   roller:    L(43.65, 3.0, 5,  .35, 10, .380, 2.2, .40, 2.2, 'thud',   5,    90, 1500, .65, .070, 1.4, 'dry',    0,    0,  -1,  1.8),
   neuro:     L(55,    5.5, 2.5,.40,  7, .110, 2.5, .15, 2.0, 'hard',   6,   300, 5000,1.00, .070, 1.2, 'dry',    0,   -2,   3,  2.4),
-  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .12, 1.6, 'round',  5,   170, 3600, .90, .045, 1.2, 'dry',    0,  -2.5, 2.5,1.8),
-  '808':     L(43.65, 2.0, 5,  .20, 12, .500, 1.3, .15, 1.8, 'round',  3,   100, 1800, .45, .050, 1.2, 'dry',    0,   -2,   0,  1.3),
+  '909':     L(52,    3.8,10,  .60, 20, .180, 1.6, .30, 2.2, 'round',  6,   160, 4200,1.10, .050, 1.2, 'dry',    0,  -2.5, 3,  1.9),
+  '808':     L(43.65, 3.0, 6,  .25, 12, .500, 1.3, .45, 3.0, 'round',  5,   110, 2800, .95, .060, 1.2, 'dry',    0,   -2,   1,  1.5),
   deep:      L(41.2,  2.6, 5,  .40, 12, .320, 1.8, .15, 1.0, 'round',  3,   110, 1600, .25, .050, 1.4, 'room',  .35,  -3,  -2,  1.1),
   house:     L(55,    2.2, 4,  .35,  8, .150, 1.8, .10, 1.3, 'round',  3,   120, 2200, .55, .040, 1.3, 'room',  .20,  -3,   1,  1.3),
   techno:    L(51.9,  3.5, 3,  .40,  8, .100, 2.4, .10, 1.5, 'thud',   7,   140, 2600, .85, .045, 1.3, 'rumble',.24,  -3,  1.5, 2.0),
@@ -147,7 +152,7 @@ const ID_CURVE=new Float32Array([-1,1]);
  * each kick's own (HOME): KICK screen at its defaults = the kick as heard through build 23. The pitch is part of the note
  * (on every bank kick; the pitch-following filters stay where they were designed, as in build 23); the rest is the
  * ORIGINAL kick's (BUILD / DROP carry their own). The kicks built from his reference files in ORIGINAL keep their own. */
-const HOME={st:5,D:Math.pow(2,(22-50)/40),k1:45/60,tr:.05,T:-30,hp:60,lv:.6,drv:25},OWN_VOICE=new Set(['rawstyle','rawscreech','fakedrop','industrial','rumble']);
+const HOME={st:5,D:Math.pow(2,(22-50)/40),k1:1,tr:.05,T:-10,hp:35,lv:.8,drv:40},OWN_VOICE=new Set(['rawstyle','rawscreech','fakedrop','industrial','rumble']);   // KICK-PUNCH-01 (build 40): HOME was k1 .75, T -30, hp 60, lv .6, drv 25
 globalThis.acidKickHit=function(X){
   const {ctx,eng,id,time,step,patch,p,out,get,PR,HV,rnd,keep,track}=X;   // X.stepDur: one 16th, for the sustained kicks
   const m=K[id]||K.classic,k=patch||p.kick,sr=ctx.sampleRate;

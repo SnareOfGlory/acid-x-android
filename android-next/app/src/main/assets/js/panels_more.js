@@ -152,7 +152,7 @@
   // ---------------- KICKS (TRACE KICK-FORGE-01): every kick type, by family; tap one to hear it and use it ----------------
   N.kickSet = id => { drumModelSet('kick', id); };
   function kicks() {
-    const items = [], L = ACID_DRUM_MODELS.kick, cur = acidDrumModel('kick', APP.state.params.drm), rows = [36];
+    const items = [], L = ACID_DRUM_MODELS.kick.filter(x => !x.hide), cur = acidDrumModel('kick', APP.state.params.drm), rows = [36];   // KICK-PUNCH-01: near-duplicates hidden
     items.push(T([0, 0, 9, 1], 'KICK · tap one to hear it and use it', { size: 11, hue: TRACK_HUE.kick }));
     items.push(B([9, 0, 3, 1], 'CLOSE', '@close', { style: 'chip' }));
     let r = 1;
@@ -174,15 +174,14 @@
     // TRACE KICK-FORGE-UNIFY-01 (build 30): the BUILD / DROP kicks (the kick bank, on LOOPS until now) are a group here, with their
     // pad samples: every kick choice in one place. ORIGINAL = the kick picked above; BUILD = it lighter; DROP = it heavier.
     const kb = APP.state.kickBank, act = kb.active, pk = APP.runtime.pendingKick, sel = APP.runtime.bankAuditionId || act, KC = '#ff7a45';
-    items.push(T([0, r, 12, 1], 'BUILD · DROP · the kick above played lighter (BUILD) or heavier (DROP); a moment picks one', { size: 9.5, hue: DIM })); rows.push(22); r++;
+    // KICK-PUNCH-01 (build 40): one BUILD and one DROP (was four of each), in one row with ORIGINAL
+    items.push(T([0, r, 12, 1], 'ORIGINAL · BUILD (the kick lighter) · DROP (heavier) · switches on the next bar', { size: 9.5, hue: DIM })); rows.push(22); r++;
+    const bd = role => kb.patches.find(k => k.role === role && act === k.id) || kb.patches.find(k => k.role === role && k.letter === 'A');
     items.push(B([0, r, 4, 1], 'ORIGINAL', 'NATIVE.kickTap("original")', { sub: m.name, on: act === 'original', blink: pk === 'original', hue: KC }));
-    items.push(B([4, r, 4, 1], 'PAD SAMPLE', sel === 'original' ? '@pick:sample:kick' : '@pick:kickpad:' + sel, { style: 'chip', sub: sel === 'original' ? 'ON THE LANE' : sel.toUpperCase().replace('-', ' ') }));
-    items.push(B([8, r, 4, 1], 'RESET PAD', 'NATIVE.kickPadReset()', { style: 'chip', hue: RED, sub: sel === 'original' ? 'CLEAR LANE SAMPLE' : 'SYNTH AGAIN' })); rows.push(44); r++;
-    ['build', 'drop'].forEach(role => {
-      kb.patches.filter(k => k.role === role).forEach((k, i) => items.push(B([i * 3, r, 3, 1], role.toUpperCase() + ' ' + k.letter, 'NATIVE.kickTap(' + q(k.id) + ')',
-        { sub: k.name + (k.sampleId ? ' *' : ''), on: act === k.id, blink: pk === k.id, hue: KC })));
-      rows.push(44); r++;
-    });
+    ['build', 'drop'].forEach((role, i) => { const k = bd(role); if (k) items.push(B([4 + i * 4, r, 4, 1], role.toUpperCase(), 'NATIVE.kickTap(' + q(k.id) + ')', { sub: k.name + (k.sampleId ? ' *' : ''), on: act === k.id, blink: pk === k.id, hue: KC })); });
+    rows.push(48); r++;
+    items.push(B([0, r, 6, 1], 'PAD SAMPLE', sel === 'original' ? '@pick:sample:kick' : '@pick:kickpad:' + sel, { style: 'chip', sub: sel === 'original' ? 'ON THE LANE' : sel.split('-')[0].toUpperCase() }));
+    items.push(B([6, r, 6, 1], 'RESET PAD', 'NATIVE.kickPadReset()', { style: 'chip', hue: RED, sub: sel === 'original' ? 'CLEAR LANE SAMPLE' : 'SYNTH AGAIN' })); rows.push(44); r++;
     const kp = kb.patches.find(k => k.id === sel), smp = kp && kp.sampleId && engine.assets.get(kp.sampleId);
     items.push(T([0, r, 12, 1], kp ? kp.id.toUpperCase().replace('-', ' ') + ' · ' + kp.desc + (smp ? ' · pad sample: ' + smp.name : '') : 'ORIGINAL · the kick you picked above, as you set it', { size: 9.5, hue: '#ffffff', wrap: true })); rows.push(40);
     return { cols: 12, rows, items };
