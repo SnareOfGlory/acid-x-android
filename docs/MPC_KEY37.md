@@ -427,3 +427,25 @@ Checked against the code and against renders from the engine itself (the analyse
   pickers (DNB HEAVY, ROLLER, NEURO, DEEP, HOUSE, GABBER, RAW SCREECH, FAKEDROP, HARDCORE; songs using them still play
   them): 12 kicks in CLUB and HARD; the closest pair went from 3.9 / 0.6 (spectrum / envelope dB) to 9.0 / 1.4. The kick
   sheet's BUILD / DROP is one BUILD and one DROP beside ORIGINAL (was four of each).
+
+## Build 41 — echo and reverb back on every instrument (ROOM), a wider acid range, mute/solo agree, FX + PADS tabs
+
+- **ROOM-01.** Builds 39-40 left every song bone dry (the per-channel sends were zeroed and COLOR FX is off at the middle),
+  which is most of why everything sounded flat and dead. Each instrument now has its own echo / reverb as part of its
+  sound (`AMB_SENDS`, [echo, reverb] in the old send units: 303 .34 / .2, TB 2 .25 / .25, kick 0 / .03, snare .06 / .36,
+  hats .1 / .16, clap .14 / .48), through a 260 Hz cut, scaled by one ROOM knob on the MIXER's master column
+  (`params.fx.amb`, 50 = as designed, 0 = dry, 100 = double; the web has it as a fader). COLOR FX ECHO / SPACE still add
+  on top. Measured at ROOM 50: the wet sound sits 13.7 dB under the 303, 17.9 under the snare, 22.8 under the hats, 18 dB
+  under the whole groove. ROOM 0 renders the default groove as build 40 did (max difference 0.00006).
+- **ACID-RANGE-01.** The 303 tapers spend the knob travel where it squelches: CUTOFF 80 Hz-1.4 kHz (was 40 Hz-5.1 kHz),
+  RESO 10-18.1 dB up to 82 then 24 dB at 100 (was -3 to 24 dB, squelchy only near the top), ENV MOD at least an octave of
+  sweep (was none at 0), DECAY 60-526 ms (was 35 ms-1.05 s). The default knobs (35 / 82 / 64 / 44) land on the old values
+  exactly. In a model of the squelch zone (resonance ≥ 12 dB, the sweep closing under 900 Hz and opening to 600 Hz-8 kHz
+  over ≥ 1.3 octaves, decay 70-700 ms) the share of the CUTOFF / RESO / ENV / DECAY space went 8.4% → 51%; with the
+  others at default, RESO squelches over 81% of its turn (was 38%), CUTOFF 75% (was 53%).
+- **MS-SYNC-01.** JAM's M lit for every lane a solo silenced (the effective mute) while the MIXER lit only real mutes, so
+  the two pages disagreed. Both now light M for the lane's own mute; a lane or strip a solo silences shows dimmed.
+- **TABS-41.** Tabs: JAM · TB · MIXER · FX · PADS · VOX. FX = punch-in FX, MOVES and the XY pad (smaller) on one screen;
+  PADS = the playing pads. The XY tab is gone.
+- **TB-MODES-41.** TB's PITCH and TIME modes (the TB-303's two-pass way of writing: the notes in order, then which steps
+  play them) are gone; STEP writes the same line one step at a time, and TRANS stays.

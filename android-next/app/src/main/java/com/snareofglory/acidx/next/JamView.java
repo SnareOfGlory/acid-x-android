@@ -107,7 +107,11 @@ final class JamView extends View {
             JSONObject pend = jam.optJSONObject("msPend");
             JSONObject pm = pend == null ? null : pend.optJSONObject("mutes"), ps = pend == null ? null : pend.optJSONObject("solos");
             boolean mP = pm != null && pm.has(t), sP = ps != null && ps.has(t);
-            drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", mP ? pm.optBoolean(t) : muted, Ui.RED, mP);
+            // TRACE MS-SYNC-01 (build 41): M lights for the lane's own mute, the same as the MIXER (it used to light for every lane a
+            // solo silenced, so the two pages disagreed); a lane silenced by a solo still shows dimmed
+            JSONObject mset = jam.optJSONObject("muteSet");
+            boolean ownMute = mset != null ? mset.optBoolean(t, false) : muted;
+            drawMs(c, Ui.dp(5), mt, headW / 2f - Ui.dp(2), mb, "M", mP ? pm.optBoolean(t) : ownMute, Ui.RED, mP);
             drawMs(c, headW / 2f + Ui.dp(1), mt, headW - gap - Ui.dp(1), mb, "S", sP ? ps.optBoolean(t) : solo, Ui.YELLOW, sP);
             // TRACE BEAT-FX-01 (build 39): the E / S badges are gone with the per-lane sends (the BEAT FX unit is on MIXER)
             // steps

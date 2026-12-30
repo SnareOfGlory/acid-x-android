@@ -667,7 +667,7 @@ globalThis.acidSCHit=function(X){
     syn:{cutoff:50,res:80,env:70,decay:40,accent:50,drive:20,wave:'sawtooth',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     syn2:{cutoff:58,res:72,env:62,decay:30,accent:60,drive:30,wave:'square',sub:0,lfoRate:40,lfoAmt:0,porta:0,unison:0,detune:8,chorus:0,crush:0,filterType:'lowpass',model:'classic'},
     drm:{kick:{tune:30,decay:50,tone:70,punch:60,trans:50,model:'classic'},snare:{snap:70,tone:70,model:'classic'},hat:{decay:20,tone:70,model:'classic'},clap:{decay:40,tone:70,model:'classic'}},
-    fx:{delay:0,verb:0,vol:70,rave:35,fb:50,size:50,glue:35},deck:{vol:80,speed:100,lo:0,hi:0},scale:{root:0,mode:'chromatic',lock:false},
+    fx:{delay:0,verb:0,vol:70,rave:35,fb:50,size:50,glue:35,amb:50},deck:{vol:80,speed:100,lo:0,hi:0},scale:{root:0,mode:'chromatic',lock:false},
     engine:{euclid:Object.fromEntries(TRACKS.map(t=>[t,{p:0,s:16}])),poly:Object.fromEntries(TRACKS.map(t=>[t,null])),shift:Object.fromEntries(TRACKS.map(t=>[t,0])),arp:{active:false,mode:'up',rate:2,octs:2,gate:50}}
   };
   function cleanParams(raw){
@@ -1228,6 +1228,7 @@ globalThis.acidSCHit=function(X){
     wave: 'sawtooth', sub: 0, lfoRate: 40, lfoAmt: 0, porta: 0,
     unison: 0, detune: 8, chorus: 0, crush: 0, filterType: 'lowpass', model: 'classic'
   });
+  const CUT35 = 40 * Math.pow(128, .35), DEC44 = 0.035 * Math.pow(30, .44);   // ACID-RANGE-01: the old curves' values at the default knobs
   function settings(params, locks = {}, sampleRate = 48000) {
     const p = { ...CLASSIC, ...params, ...locks };
     for (const key of Object.keys(CLASSIC)) {
@@ -1235,14 +1236,19 @@ globalThis.acidSCHit=function(X){
         p[key] = clamp(Number.isFinite(p[key]) ? p[key] : CLASSIC[key], 0, 100);
       }
     }
-    const cutoffHz = 40 * Math.pow(128, p.cutoff / 100);
+    /* TRACE ACID-RANGE-01 (build 41): he got an acid squelch only in a sliver of the knobs. The tapers now spend the knob travel
+     * where a 303 squelches: CUTOFF 80 Hz-1.4 kHz (was 40 Hz-5.1 kHz), RESO 10-18.1 dB up to 82 then to 24 dB (was -3 to 24 dB,
+     * squelchy only near the top), ENV MOD at least an octave of sweep (was none at 0), DECAY 60-526 ms (was 35 ms-1 s). The
+     * default sound (35 / 82 / 64 / 44) lands on the same values as before. Modelled share of the CUTOFF / RESO / ENV / DECAY
+     * space that squelches: 8.4% -> 51%. */
+    const cutoffHz = 80 * Math.pow(CUT35 / 80, p.cutoff / 35);
     // Five-octave contour at full envelope. Bound the peak below Nyquist.
     const maxCents = 1200 * Math.log2(Math.min(17000, sampleRate * 0.43) / cutoffHz);
     return {
       ...p, cutoffHz,
-      resonanceDb: -3 + 27 * Math.pow(p.res / 100, 1.25),
-      envelopeCents: Math.max(0, Math.min(maxCents, p.env * 60)),
-      envelopeSeconds: 0.035 * Math.pow(30, p.decay / 100),
+      resonanceDb: p.res <= 82 ? 10 + 8.07 * Math.pow(p.res / 82, 0.7) : 18.07 + 5.93 * (p.res - 82) / 18,
+      envelopeCents: Math.max(0, Math.min(maxCents, 1200 + p.env * 41.25)),
+      envelopeSeconds: 0.06 * Math.pow(DEC44 / 0.06, p.decay / 44),
       slideSeconds: 0.060 + p.porta * 0.0014,
       accentAmount: p.accent / 100,
       model: p.model === 'ladder-v2' ? 'ladder' : 'classic',
@@ -1588,6 +1594,8 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
   function env(param,time,peak,end,attack=.002){param.setValueAtTime(EPS,time);param.linearRampToValueAtTime(positive(peak),time+attack);param.exponentialRampToValueAtTime(EPS,Math.max(time+attack+.001,end));}
   // TRACE COLOR-FX-01: a channel's COLOR knob as the picked effect reads it (0 for every other effect)
   const CFX_MULT={'1/4':.25,'1/2':.5,'3/4':.75,'1':1},CFX_SIZE={short:20,mid:55,long:90};
+  // TRACE ROOM-01: [echo, reverb] send each instrument has at ROOM 50 (the old send units: ECHO 100 = .7, SPACE 100 = .9)
+  const AMB_SENDS={bass:[.34,.2],acid2:[.25,.25],kick:[0,.03],snare:[.06,.36],hat:[.1,.16],clap:[.14,.48]};
   function cfxNow(){const c=typeof APP!=='undefined'?APP.state?.cfx:null;return c&&c.type?c:{type:'filter',beat:'3/4',len:'mid'};}
   function cfxAmt(c,type){return cfxNow().type===type?(c?.filter??0):0;}
   // the send a channel gives the echo / reverb (with the tone filter set in applyMixer)
@@ -1671,7 +1679,10 @@ registerProcessor('acid-ladder-v1',AcidLadderProcessor);
       n.reverb=ctx.createConvolver();{const sz=CFX_SIZE[cfxNow().len]??55;n.reverb.buffer=this.raveIR(sz);this._irSize=sz;}n.verbDirect=gain(1);n.verbHP=filter('highpass',320,.7);n.verbCut=gain(0);n.sendReverb.connect(n.verbDirect);n.verbDirect.connect(n.reverb);n.sendReverb.connect(n.verbHP);n.verbHP.connect(n.verbCut);n.verbCut.connect(n.reverb);
       // TRACE MIXER-02: per-track Echo (delay) and Space (reverb) sends; 0 = disconnected in effect (gain 0).
       n.trackVerbIn=filter('highpass',60,-3);n.trackVerbIn.connect(n.reverb);
-      for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.cF=filter('highpass',250,.7);s.sum.connect(s.cF);s.cF.connect(s.echo);s.cF.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);}
+      for(const s of [...Object.values(n.strips),n.bassStrip,n.strip2]){s.echo=gain(0);s.space=gain(0);s.cF=filter('highpass',250,.7);s.sum.connect(s.cF);s.cF.connect(s.echo);s.cF.connect(s.space);s.echo.connect(n.delay);s.space.connect(n.trackVerbIn);
+        /* TRACE ROOM-01 (build 41): each instrument's own echo / reverb, part of its sound (fixed amounts, AMB_SENDS), scaled by the
+         * MIXER's one ROOM knob; COLOR FX ECHO / SPACE add on top through their own sends. A 260 Hz cut keeps the low end dry. */
+        s.amHP=filter('highpass',260,.5);s.amE=gain(0);s.amR=gain(0);s.sum.connect(s.amHP);s.amHP.connect(s.amE);s.amHP.connect(s.amR);s.amE.connect(n.delay);s.amR.connect(n.trackVerbIn);}
       n.verbDuck=gain(1);n.reverb.connect(n.verbDuck);n.verbDuck.connect(n.master);n.bassStrip.sum.connect(n.sendDelay);n.bassStrip.sum.connect(n.sendReverb);n.strip2.sum.connect(n.sendDelay);n.strip2.sum.connect(n.sendReverb);/* TRACE MUD-01: the whole drum bus (kick included) no longer feeds the reverb; per-drum SPACE sends still do. */
       n.deckGain=gain(.8);n.deckHP=filter('highpass',20);n.deckLP=filter('lowpass',Math.min(20000,ctx.sampleRate*.45));n.deckAnalyser=ctx.createAnalyser();n.deckAnalyser.fftSize=256;
       n.deckGain.connect(n.deckHP);n.deckHP.connect(n.deckLP);n.deckLP.connect(n.master);n.deckLP.connect(n.deckAnalyser);n.deckLP.connect(n.sendDelay);n.deckLP.connect(n.sendReverb);
@@ -1820,7 +1831,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
     getNoiseBuffer(){if(this.noiseBuf)return this.noiseBuf;const ctx=this.ctx,b=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate),a=b.getChannelData(0),rng=C.seededRandom(7319);for(let i=0;i<a.length;i++)a[i]=rng()*2-1;this.noiseBuf=b;return b;}
     generateImpulseResponse(seconds){const ctx=this.ctx,len=Math.floor(ctx.sampleRate*seconds),buf=ctx.createBuffer(2,len,ctx.sampleRate),rng=C.seededRandom(87912);for(let c=0;c<2;c++){const a=buf.getChannelData(c);for(let i=Math.floor(ctx.sampleRate*.003);i<len;i++)a[i]=(rng()*2-1)*Math.pow(1-i/len,3.5)*.6;}return buf;}
     applyCfx(){if(!this.ctx)return;this.applyMixer();this.updateParams();}   // TRACE COLOR-FX-01: the channels (applyMixer); echo time, reverb length (updateParams)
-    updateParams(time){if(!this.ctx||!this.nodes.masterVolume)return;const t=time??this.ctx.currentTime,p=this.getState().params,n=this.nodes;
+    updateParams(time){if(!this.ctx||!this.nodes.masterVolume)return;{const am=this.getState().params.fx.amb;if(this._amb!==am){this._amb=am;this.applyMixer?.();}}   /* TRACE ROOM-01: the ROOM knob lives in the strips' sends */const t=time??this.ctx.currentTime,p=this.getState().params,n=this.nodes;
       ramp(n.masterVolume.gain,t,p.fx.vol/100,.02);this.resolveFx(t);
       this.applyRave(t,p);const wet=(p.syn.crush||0)/100;ramp(n.crushWet.gain,t,wet,.02);ramp(n.crushDry.gain,t,1-wet,.02);if(n.crushNode){if(n.crushOn===undefined)n.crushOn=true;const want=wet>0;if(want&&!n.crushOn){try{n.chorusMix.connect(n.crushNode);}catch{}n.crushOn=true;}else if(!want&&n.crushOn){clearTimeout(this.crushT);this.crushT=setTimeout(()=>{if((this.getState().params.syn.crush||0)>0||!n.crushOn)return;try{n.chorusMix.disconnect(n.crushNode);}catch{}n.crushOn=false;},120);}}if(n.crushNode?.parameters)n.crushNode.parameters.get('bits').setValueAtTime(Math.max(2,16-wet*14),t);
       const ch=(p.syn.chorus||0)/100;ramp(n.chorusWet.gain,t,ch*.45,.02);ramp(n.chorusDry.gain,t,1-ch*.25,.02);ramp(n.chorusLFOG1.gain,t,.002+ch*.005);ramp(n.chorusLFOG2.gain,t,.002+ch*.004);ramp(n.lfo.frequency,t,.1+p.syn.lfoRate*.2,.02);
@@ -1922,6 +1933,7 @@ registerProcessor('acid-zldyn-v1',AcidZLDynProcessor);
           ramp(s.cxDirtG.gain,t,a&&dirt?1:0,.01);ramp(s.cxCrushG.gain,t,a&&!dirt?1:0,.01);ramp(s.cxPre.gain,t,a?(dirt?1+a*16:1+a*1.2):0,.02);
           const ft=dirt?'lowpass':'highpass';if(s.cxF.type!==ft)s.cxF.type=ft;ramp(s.cxF.frequency,t,dirt?7000*Math.pow(.35,a):60*Math.pow(10,a),.02);
           ramp(s.cxWet.gain,t,Math.sqrt(a)*(dirt?.3:1.2),.02);ramp(s.cxDry.gain,t,(1-a)*(1-a),.02);}   // the effect takes over fast: half way = mostly effect
+        if(s.amE){const a=AMB_SENDS[key]||[0,0],k=ab?0:(this.getState().params.fx.amb??50)/50;ramp(s.amE.gain,t,a[0]*k,.05);ramp(s.amR.gain,t,a[1]*k,.05);}   // TRACE ROOM-01
         if(s.eqL){const g=v=>ab?0:v<=-26?-48:v;ramp(s.eqL.gain,t,g(c.lo??0),.008);ramp(s.eqM.gain,t,g(c.mid??0),.008);ramp(s.eqH.gain,t,g(c.hi??0),.008);}};
       for(const k of ['kick','snare','hat','clap'])set(n.strips[k],M[k],k);set(n.bassStrip,M.bass,'bass');if(n.strip2)set(n.strip2,M.acid2,'acid2');}
     // TRACE PERF-ENG-01: PERFORM kills (low / high shelves, -40 dB while held) and the master filter ribbon
@@ -2580,7 +2592,7 @@ function wireStepPointers(){const grid=$('seq-grid');
 const FADER_DEFS={
   syn:[['cutoff','CUT'],['res','RES'],['env','ENV'],['decay','DEC'],['accent','ACC'],['lfoRate','RATE'],['lfoAmt','AMT'],['drive','DRV'],['porta','PRT'],['unison','UNI'],['detune','DET'],['sub','SUB'],['chorus','CHR'],['crush','CRU']],
   drm:[['kick','tune','PITCH'],['kick','decay','DECAY'],['kick','punch','PUNCH'],['kick','trans','TRANS'],['kick','tone','TONE'],['snare','snap','SNARE'],['hat','decay','HAT'],['clap','decay','CLAP']],
-  fx:[['vol','MSTR'],['glue','GLUE']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
+  fx:[['vol','MSTR'],['glue','GLUE'],['amb','ROOM']],deck:[['vol','GAIN'],['speed','SPD'],['lo','LO-X'],['hi','HI-X']]
 };
 /* Horizontal parameter controls are implemented in touch.js. */
 function prDraw(){const cv=$('pr-canvas');if(!cv||!PR.active)return;const w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;const dpr=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);}const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);PR.rowH=h/PR.numVis;const p=APP.state.patterns[APP.state.currentPattern],W=prWin(p),sw=(w-PR.keyW)/W.cols;

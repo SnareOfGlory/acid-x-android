@@ -34,6 +34,7 @@ def rms(path, start, end):
 
 # TRACE DJM-MIX-01 / BEAT-FX-01 / CLEAR-ALL-01 (build 39): migration, the DJM mixer, the BEAT FX unit, the SOUND sheet, CLEAR ALL + UNDO
 # TRACE COLOR-FX-01 / ONE-SPOT-01 / KICK-PUNCH-01 (build 40): migration, the DJM mixer with COLOR FX, kicks, lane knobs, CLEAR ALL + UNDO
+# TRACE COLOR-FX-01 ... TABS-41 / ROOM-01 / MS-SYNC-01 (build 41)
 panel_check = r"""(()=>{
  const assert=(x,msg)=>{if(!x)throw Error(msg)};const out={};
  const initial=APP.state;
@@ -80,6 +81,18 @@ panel_check = r"""(()=>{
  const before=JSON.stringify(C.validateState(JSON.parse(JSON.stringify(APP.state))));
  NATIVE.clearAll();assert(APP.state.bpm===140&&APP.state.cfx.type==='filter'&&APP.state.mixer.kick.filter===0,'cleared');
  undo();assert(JSON.stringify(APP.state)===before,'undo');out.clear='ok';
+ // 7. build 41: tabs, FX / PADS, ROOM, M/S agree, TB modes
+ APP.state=C.validateState(C.defaultState());
+ assert(NATIVE.panel('tabs').items.map(i=>i.label).join()==='JAM,TB,MIXER,FX,PADS,VOX','tabs '+NATIVE.panel('tabs').items.map(i=>i.label).join());
+ const fxp=NATIVE.panel('fx');assert(fxp.items.some(i=>i.t==='xy')&&fxp.items.filter(i=>/^toggleMacro/.test(i.tap||'')).length===8&&fxp.items.filter(i=>/qfxDown/.test(i.down||'')).length===4,'fx page');
+ const pp=NATIVE.panel('pads');assert(pp.items.filter(i=>i.t==='pad').length>=5&&!pp.items.some(i=>/toggleMacro|qfxDown/.test((i.tap||'')+(i.down||''))),'pads page');
+ const room=NATIVE.panel('mix').items.find(i=>i.id==='mix.room');assert(room&&room.value===50,'room knob');NATIVE.setFx('amb',0);assert(APP.state.params.fx.amb===0&&NATIVE.panel('mix').items.find(i=>i.id==='mix.room').text==='DRY','room dry');
+ APP.runtime.isPlaying=false;NATIVE.solo('kick');const mx=NATIVE.panel('mix').items,ms=mx.filter(i=>i.label==='M'),jm=NATIVE.jam();
+ assert(ms.every(i=>!i.on)&&TRACK_ORDER.every(t=>!jm.muteSet[t]),'M stays off for lanes a solo silences, on both pages');
+ assert(mx.find(i=>i.label==='303').dim&&!mx.find(i=>i.label==='KICK').dim,'silenced strips dim');
+ NATIVE.mute('hat');const ms2=NATIVE.panel('mix').items.filter(i=>i.label==='M');assert(ms2[TRACK_ORDER.indexOf('hat')].on===!!NATIVE.jam().muteSet.hat,'same M state');
+ NATIVE.tab('tb');assert(!NATIVE.panel('tb').items.some(i=>i.label==='PITCH'||i.label==='TIME'),'no PITCH / TIME');NATIVE.tbMode('pitch');NATIVE.tab('jam');
+ out.b41='ok';
  return out;
  }finally{APP.state=initial;}
 })()"""
@@ -91,7 +104,7 @@ with tempfile.TemporaryDirectory() as td:
     folder = Path(td)
     dump = folder / "panel.json"
     run(folder, "panel", .1, DUMP=str(dump) + "=" + panel_check)
-    assert json.loads(dump.read_text()) == {"migration": "ok", "cfx": "ok", "kicks": "ok", "lane": "ok", "clear": "ok"}, dump.read_text()
+    assert json.loads(dump.read_text()) == {"migration": "ok", "cfx": "ok", "kicks": "ok", "lane": "ok", "clear": "ok", "b41": "ok"}, dump.read_text()
     print("PASS: old projects load onto COLOR FX; DJM strips (centred EQ, COLOR knob stays when the effect changes); 12 kicks; lane knobs without FILTER / LEVEL; CLEAR ALL + UNDO")
     # TRACE GLUE-02: STEADY keeps the real groove's level as GLUE moves (it used to hold only a quiet tone, so the groove fell 4 dB at 100).
     groove_actions = "3:NATIVE.setFx('glue',35)|6:NATIVE.setFx('glue',100)"

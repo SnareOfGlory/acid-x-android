@@ -98,7 +98,7 @@
       if (r.lockTarget) { selectStepForEdit(t, idx); toast('STEP ' + (idx + 1) + ' · TURN A KNOB TO LOCK IT TO THIS STEP', 2400); }
     },
     knobDone() { commit(false); },
-    setFx(k, v) { APP.state.params.fx[k] = Math.round(Math.max(0, Math.min(100, v))); if (engine.ctx) engine.updateParams(); },
+    setFx(k, v) { APP.state.params.fx[k] = Math.round(Math.max(0, Math.min(100, v))); if (engine.ctx) { engine.updateParams(); if (k === 'amb') engine.applyMixer(); } },
     waves() { return { syn: APP.state.params.syn.wave, syn2: APP.state.params.syn2.wave }; },
     setWave(cat, w) { APP.state.params[cat].wave = w === 'square' ? 'square' : 'sawtooth'; if (engine.ctx) engine.updateParams(); commit(false); },
     /* hold to throw a TB line into the echo and the reverb */

@@ -43,14 +43,15 @@
     if (!CON_PAGES.some(row => row[0] === CON.page)) CON.page = 'level';
     if (!['drums', 'bass', 'tb2', 'slice'].includes(KEYS.voice)) KEYS.voice = 'bass';
     if (typeof DIR !== 'undefined') DIR.mode = 'off';   // TRACE DJM-MIX-01: the director lived on LOOPS; with LOOPS gone it stays off on the phone
-    const tm = ls('acidx.ntbMode', 'step'); TB.mode = ['step', 'pitch', 'time'].includes(tm) ? tm : 'step'; TB.scur = 0; TB.slast = null;
+    TB.mode = 'step'; TB.scur = 0; TB.slast = null;   // TRACE TB-MODES-41: PITCH / TIME are gone, STEP is where it opens
   }
 
   // ---------------- tab bar ----------------
   function tabs() {
     // TRACE DJM-MIX-01 (build 39): MIX + FX + PADS + LOOPS were four tabs; now MIXER (DJM channel strips + BEAT FX) and PERFORM
     // (the pads and the FX pads together). LOOPS (moments + director) is gone from the phone.
-    const L = [['jam', 'JAM'], ['tb', 'TB'], ['mix', 'MIXER'], ['perform', 'PERFORM'], ['xy', 'XY'], ['vox', 'VOX']];
+    // TRACE TABS-41 (build 41): FX = MOVES + punch-in FX + the XY pad on one screen; PADS = the playing pads; the XY tab is gone
+    const L = [['jam', 'JAM'], ['tb', 'TB'], ['mix', 'MIXER'], ['fx', 'FX'], ['pads', 'PADS'], ['vox', 'VOX']];
     return { cols: L.length, rows: [0], items: L.map(([id, l], i) => B([i, 0, 1, 1], l, '@tab:' + id, { on: UI.tab === id, style: 'tab' })) };
   }
 
@@ -151,10 +152,10 @@
     return { t: 'fader', r, id: 'mix.master', label: 'MASTER', hue: '#ffb347', min: 0, max: 100, def: 70, value: vol, text: String(Math.round(vol)), set: 'NATIVE.setFx("vol",{v})', done: 'commit(false)' };
   }
   function mix() {
-    const S = APP.state, m = activeMix(), cf = S.cfx, k = cf.type, h = CFX_HUE[k], items = [];
+    const S = APP.state, m = activeMix(), cf = S.cfx, k = cf.type, h = CFX_HUE[k], items = [], eff = computeEffectiveMutes();
     TRACK_ORDER.forEach((t, j) => {
       const c = j * 2, ch = m[t] || {};
-      items.push(B([c, 0, 2, 1], STRIP_NAMES[t], 'NATIVE.soundOpen(' + q(t) + ')', { hue: hue(t), sub: soundName(t) + ' ›', dim: !!S.mutes[t] }));
+      items.push(B([c, 0, 2, 1], STRIP_NAMES[t], 'NATIVE.soundOpen(' + q(t) + ')', { hue: hue(t), sub: soundName(t) + ' ›', dim: !!eff[t] }));   // TRACE MS-SYNC-01
       [['hi', 'HI'], ['mid', 'MID'], ['lo', 'LOW']].forEach(([band, l], i) => { const v = ch[band] ?? 0;
         items.push({ t: 'knob', r: [c, 1 + i, 2, 1], id: 'eq.' + t + '.' + band, label: l, hue: v <= -26 ? RED : hue(t), min: -26, max: 6, mid: 0, def: 0, span: 140, value: v, text: eqText(v),
           set: 'NATIVE.mixEq(' + q(t) + ',' + q(band) + ',{v})', done: 'commit(false)' }); });
@@ -165,7 +166,9 @@
     });
     items.push(T([12, 0, 2, 1], 'MASTER', { hue: '#ffb347', size: 10, align: 'c' }));
     const gl = S.params.fx.glue ?? 0;   // TRACE COLOR-FX-01: the master compressor, one knob, here only
-    items.push({ t: 'knob', r: [12, 1, 2, 2], id: 'mix.glue', label: 'GLUE', hue: '#ffd23f', min: 0, max: 100, def: 35, value: gl, text: gl ? String(Math.round(gl)) : 'OFF', set: 'NATIVE.setFx("glue",{v})', done: 'commit(false)' });
+    items.push({ t: 'knob', r: [12, 1, 2, 1], id: 'mix.glue', label: 'GLUE', hue: '#ffd23f', min: 0, max: 100, def: 35, value: gl, text: gl ? String(Math.round(gl)) : 'OFF', set: 'NATIVE.setFx("glue",{v})', done: 'commit(false)' });
+    const rm = S.params.fx.amb ?? 50;   // TRACE ROOM-01: every instrument's own echo / reverb, 50 = as designed, 0 = dry, 100 = double
+    items.push({ t: 'knob', r: [12, 2, 2, 1], id: 'mix.room', label: 'ROOM', hue: '#a58bff', min: 0, max: 100, def: 50, value: rm, text: rm ? String(Math.round(rm)) : 'DRY', set: 'NATIVE.setFx("amb",{v})', done: 'commit(false)' });
     items.push(mixMaster([12, 3, 2, 4]));
     items.push(B([12, 7, 2, 2], MOM.sync ? 'ON BAR' : 'NOW', 'NATIVE.muteSync()', { on: MOM.sync, style: 'chip', sub: 'M / S', fast: true }));
     // COLOR FX: which effect every channel's COLOR knob drives, then its BEAT / LENGTH
@@ -211,8 +214,40 @@
     return { cols: 12, rows, items };
   }
 
-  // ---------------- PERFORM (TRACE PERFORM-01, build 39): the pads and the FX pads on one screen ----------------
-  function perform() {
+  // ---------------- FX (TRACE TABS-41, build 41): MOVES, the punch-in FX and the XY pad on one screen ----------------
+  function fx() {
+    const items = [], r = APP.runtime;
+    // punch-in FX (hold, snaps back; double-tap latches)
+    items.push(T([0, 0, 8, 1], 'PUNCH-IN FX · hold (snaps back when you let go), double-tap to latch', { size: 9 }));
+    items.push(B([8, 0, 4, 1], engine.abOriginal ? 'BACK TO NEW' : 'HEAR ORIGINAL', 'NATIVE.hearOriginal()', { on: !!engine.abOriginal, style: 'chip' }));
+    const QN = { roll: 'BEAT REPEAT', tapestop: 'TAPE STOP', washout: 'HP WASHOUT', crush: 'CRUSH STUTTER' };   // TRACE QFX-PUNCH-01
+    for (let i = 1; i <= 4; i++) {
+      const ty = $('qfx' + i + '-type').value, dv = $('qfx' + i + '-div').value;
+      items.push({ t: 'pad', r: [(i - 1) * 3, 1, 3, 1], label: (QN[ty] || ty.toUpperCase()) + (['roll', 'slip', 'gate', 'crush'].includes(ty) ? ' 1/' + dv : ''), hue: '#3fd0e6', latch: true, down: 'NATIVE.qfxDown(' + i + ')', up: 'NATIVE.qfxUp(' + i + ')' });
+      items.push(B([(i - 1) * 3, 2, 3, 1], 'CHANGE ›', 'NATIVE.qfxNext(' + i + ')', { style: 'chip' }));
+    }
+    // phrase moves (TRACE MOVES-01): each tap plays a different version; the pad shows which one and the bars left
+    items.push(T([0, 3, 8, 1], 'MOVES · every tap plays it a new way · tap again to stop', { size: 9 }));
+    items.push(B([8, 3, 4, 1], 'AUTO', 'moveAutoToggle()', { on: !!MV.auto, style: 'chip', sub: MV.auto ? 'at phrase ends' : '' }));
+    const left = mvBarsLeft(), qn = MV.next ? MV.next.name : MV.land ? 'DROP' : null;
+    MACROS.forEach((m, i) => {
+      const cur = m === 'WASH' ? r.macro && r.macro.active === 'WASH' : !!(MV.cur && MV.cur.name === m);
+      let sub = '';
+      if (m !== 'WASH' && cur) sub = MV.cur.label + (left ? ' · ' + left : '');
+      else if (qn === m) sub = m === 'DROP' && MV.land ? MV.land.fl[1] : MV.next ? MV.next.fl[1] : '';
+      items.push(B([(i % 4) * 3, 4 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: cur, blink: qn === m, sub, hue: m === 'WASH' ? '#3fd0e6' : '#ff7a1a' }));
+    });
+    // the XY pad, smaller, at the bottom
+    const mode = $('xy-mode').value || 'kaoss', dx = XY_MODES.find(x => x[0] === mode);
+    items.push(T([0, 6, 1.6, 1], 'XY', { size: 9.5 }));
+    XY_MODES.forEach(([id, l], i) => items.push(B([1.6 + i * 1.9, 6, 1.9, 1], l, 'NATIVE.xyMode(' + q(id) + ')', { on: mode === id, style: 'chip' })));
+    items.push(B([1.6 + XY_MODES.length * 1.9, 6, 12 - 1.6 - XY_MODES.length * 1.9, 1], UI.xySnap ? 'SNAP BACK' : 'STAYS', 'NATIVE.xySnapT()', { on: UI.xySnap, style: 'chip' }));
+    items.push({ t: 'xy', r: [0, 7, 12, 1], x: UI.xy.x, y: UI.xy.y, hue: ACID, label: dx ? dx[2] : '', down: 'NATIVE.xyDown({x},{y})', move: 'NATIVE.xyMove({x},{y})', up: 'NATIVE.xyUp()' });
+    return { cols: 12, rows: [22, 56, 28, 22, 44, 44, 32, 0], full: true, items };
+  }
+
+  // ---------------- PADS (TRACE TABS-41): the playing pads ----------------
+  function pads() {
     const v = ['tb2', 'drums', 'slice'].includes(KEYS.voice) ? KEYS.voice : 'bass', dr = v === 'drums', sl = v === 'slice', items = [], r = APP.runtime;
     [['drums', 'DRUMS'], ['bass', '303'], ['tb2', 'TB 2'], ['slice', 'VOX']].forEach(([id, l], i) => items.push(B([i * 1.9, 0, 1.9, 1], l, 'NATIVE.padVoice(' + q(id) + ')', { on: v === id, hue: id === 'drums' ? '#ff7a45' : id === 'slice' ? '#ff8fb0' : hue(id === 'tb2' ? 'acid2' : 'bass') })));
     const bt = !!(G.__acidAudio && G.__acidAudio.bluetooth);
@@ -237,38 +272,7 @@
       const ks = keyNotes(), h = sl ? '#ff8fb0' : hue(v === 'tb2' ? 'acid2' : 'bass');
       for (let k = 0; k < 8; k++) pad(k, [(k % 4) * 3, k < 4 ? 3 : 2, 3, 1], sl ? (ks[k].i > 0 ? '+' : '') + ks[k].i + ' ST' : noteName(ks[k].n), sl ? (k === 0 ? (KEYS.slice === 'phrase' ? 'PHRASE' : 'SLICE ' + (KEYS.slice + 1)) : '') : k === 0 ? 'ROOT' : '', h, sl ? 0 : .45);
     }
-    // punch-in FX (hold, snaps back; double-tap latches)
-    items.push(T([0, 4, 8, 1], 'PUNCH-IN FX · hold (snaps back when you let go), double-tap to latch', { size: 9 }));
-    items.push(B([8, 4, 4, 1], engine.abOriginal ? 'BACK TO NEW' : 'HEAR ORIGINAL', 'NATIVE.hearOriginal()', { on: !!engine.abOriginal, style: 'chip' }));
-    const QN = { roll: 'BEAT REPEAT', tapestop: 'TAPE STOP', washout: 'HP WASHOUT', crush: 'CRUSH STUTTER' };   // TRACE QFX-PUNCH-01
-    for (let i = 1; i <= 4; i++) {
-      const ty = $('qfx' + i + '-type').value, dv = $('qfx' + i + '-div').value;
-      items.push({ t: 'pad', r: [(i - 1) * 3, 5, 3, 1], label: (QN[ty] || ty.toUpperCase()) + (['roll', 'slip', 'gate', 'crush'].includes(ty) ? ' 1/' + dv : ''), hue: '#3fd0e6', latch: true, down: 'NATIVE.qfxDown(' + i + ')', up: 'NATIVE.qfxUp(' + i + ')' });
-      items.push(B([(i - 1) * 3, 6, 3, 1], 'CHANGE ›', 'NATIVE.qfxNext(' + i + ')', { style: 'chip' }));
-    }
-    // phrase moves (TRACE MOVES-01): each tap plays a different version; the pad shows which one and the bars left
-    items.push(T([0, 7, 8, 1], 'MOVES · every tap plays it a new way · tap again to stop', { size: 9 }));
-    items.push(B([8, 7, 4, 1], 'AUTO', 'moveAutoToggle()', { on: !!MV.auto, style: 'chip', sub: MV.auto ? 'at phrase ends' : '' }));
-    const left = mvBarsLeft(), qn = MV.next ? MV.next.name : MV.land ? 'DROP' : null;
-    MACROS.forEach((m, i) => {
-      const cur = m === 'WASH' ? r.macro && r.macro.active === 'WASH' : !!(MV.cur && MV.cur.name === m);
-      let sub = '';
-      if (m !== 'WASH' && cur) sub = MV.cur.label + (left ? ' · ' + left : '');
-      else if (qn === m) sub = m === 'DROP' && MV.land ? MV.land.fl[1] : MV.next ? MV.next.fl[1] : '';
-      items.push(B([(i % 4) * 3, 8 + (i >> 2), 3, 1], m, 'toggleMacro(' + q(m) + ')', { on: cur, blink: qn === m, sub, hue: m === 'WASH' ? '#3fd0e6' : '#ff7a1a' }));
-    });
-    return { cols: 12, rows: [36, 34, 0, 0, 22, 56, 28, 22, 44, 44], full: true, items };
-  }
-
-  // ---------------- XY pad ----------------
-  function xy() {
-    const mode = $('xy-mode').value || 'kaoss', items = [];
-    XY_MODES.forEach(([id, l], i) => items.push(B([i * 2, 0, 2, 1], l, 'NATIVE.xyMode(' + q(id) + ')', { on: mode === id, style: 'chip' })));
-    items.push(B([8, 0, 4, 1], 'SNAP BACK', 'NATIVE.xySnapT()', { on: UI.xySnap, style: 'chip' }));
-    const d = XY_MODES.find(x => x[0] === mode);
-    items.push({ t: 'xy', r: [0, 1, 12, 1], x: UI.xy.x, y: UI.xy.y, hue: ACID, label: d ? d[2] : '', down: 'NATIVE.xyDown({x},{y})', move: 'NATIVE.xyMove({x},{y})', up: 'NATIVE.xyUp()' });
-    items.push(T([0, 2, 12, 1], UI.xySnap ? 'SNAP BACK on: the sound returns when you let go' : 'SNAP BACK off: the sound stays where you leave it', { size: 8.5, hue: DIM }));
-    return { cols: 12, rows: [36, 0, 18], flex: 220, items };
+    return { cols: 12, rows: [36, 34, 0, 0], full: true, items };
   }
 
   // ---------------- TB STEP mode (TRACE TB-STEP-01): one step at a time, like a drum machine or the MPC ----------------
@@ -451,8 +455,10 @@
     items.push(B([0, 0, 2.5, 1], 'TB 1', 'tbSetTarget(1)', { on: TB.target === 1, hue: hue('bass') }));
     items.push(B([2.5, 0, 2.5, 1], 'TB 2', 'tbSetTarget(2)', { on: TB.target === 2, hue: hue('acid2') }));
     const tr = APP.runtime.tbTr || 0, pend = APP.runtime.tbTrPending;
-    [['step', 'STEP'], ['pitch', 'PITCH'], ['time', 'TIME'], ['trans', tr || pend != null ? 'TRANS ' + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + (pend != null ? '…' : '') : 'TRANS']]
-      .forEach(([id, l], i) => items.push(B([5.2 + i * 2.3, 0, 2.3, 1], l, 'NATIVE.tbMode(' + q(id) + ')', { on: mode === id, hue: ACID })));
+    // TRACE TB-MODES-41 (build 41): PITCH and TIME (the TB-303's two-pass way of writing: notes in order, then which steps play
+    // them) are gone; STEP writes the same line one step at a time
+    [['step', 'STEP'], ['trans', tr || pend != null ? 'TRANS ' + ((pend ?? tr) > 0 ? '+' : '') + (pend ?? tr) + (pend != null ? '…' : '') : 'TRANS']]
+      .forEach(([id, l], i) => items.push(B([5.2 + i * 4.6, 0, 4.6, 1], l, 'NATIVE.tbMode(' + q(id) + ')', { on: mode === id, hue: ACID })));
     items.push(B([14.4, 0, 1.6, 1], syn.wave === 'square' ? 'SQR' : 'SAW', 'NATIVE.tbWave()', { style: 'chip' }));
     const h = hue(L), K = [['cutoff', 'CUTOFF', 35], ['res', 'RESO', 82], ['env', 'ENV MOD', 64], ['decay', 'DECAY', 44], ['accent', 'ACCENT', 72], ['drive', 'DRIVE', 28]];
     K.forEach(([k, l, d], i) => items.push({ t: 'knob', r: [i * 16 / 6, 1, 16 / 6, 1], id: 'tb.' + L + '.' + k, label: l, hue: h, min: 0, max: 100, def: d, value: syn[k], text: String(Math.round(syn[k])), set: 'NATIVE.tbKnob(' + q(k) + ',{v})', done: 'commit(false)' }));
@@ -511,7 +517,7 @@
     return { cols: 16, rows: [36, 70, 70, 28, 28, mode === 'pitch' ? 52 : mode === 'step' ? 64 : 0.001, 38, mode === 'step' ? 40 : 0.001, 0, 40], full: true, items };
   }
 
-  const PANELS = { tabs, mix, perform, sound, xy, tb };
+  const PANELS = { tabs, mix, fx, pads, sound, tb };
   Object.assign(G.NATIVE, {
     ui: UI,
     panel(name) { const f = PANELS[name]; return f ? f() : null; },
@@ -577,7 +583,7 @@
     },
     kickPreview() { run(auditionKick)(); },
     // TB
-    tbMode(m) { helpSettle(); TB.mode = m; if (m !== 'trans') lset('acidx.ntbMode', m); },
+    tbMode(m) { if (m !== 'step' && m !== 'trans') return; helpSettle(); TB.mode = m; },
     stepCur(i) { helpSettle(); TB.scur = i; TB.mode = 'step'; },
     stepKey(semi) { hap(); G.NATIVE.stepWrite(clamp(semi + TB.oct * 12, -36, 36), false, false); },   // ACID-OCT-01: C2 up
     /* writes note n (accent a) at the STEP cursor and moves on; slide = glide into it from the step before (MPC keys held legato) */
