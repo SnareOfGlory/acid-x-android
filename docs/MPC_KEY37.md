@@ -449,3 +449,29 @@ Checked against the code and against renders from the engine itself (the analyse
   PADS = the playing pads. The XY tab is gone.
 - **TB-MODES-41.** TB's PITCH and TIME modes (the TB-303's two-pass way of writing: the notes in order, then which steps
   play them) are gone; STEP writes the same line one step at a time, and TRANS stays.
+
+## Build 42 — snares and claps rebuilt from his TKNVLT hard-techno samples, AUTO: the acid line finishes itself as he writes
+
+- **SC-RESYNTH-01.** The HARD snares (SLAM, HARD, PUNCH, THUD) and claps (RAVE, HANDS, TIGHT, SLAP) are resynthesized from
+  the eight TKNVLT FREE HT samples he sent: each sample was measured in 26 third-octave bands (their loudness over time,
+  1 ms apart for the first 20 ms, then 2.5 ms, then 6 ms), plus the pitch and level of its tonal body and how hard it is
+  driven; the app rebuilds the hit from band-filtered noise shaped by those envelopes, a swept tone and the same drive
+  (tools/sc_forge.js, RS_DATA, ~1 KB a model). Distance to the reference (band-envelope dB): the build 41 voices were
+  2.3-7.2 dB away, the rebuilt ones 1.4-3.2 dB (two renders of the same model with different noise differ by 1.7-3.9).
+  TONE tilts and pitches it, DECAY picks a shorter or longer envelope, SNAP lifts the crack, velocity darkens soft hits;
+  hits rotate through three noise takes (no machine-gun repeats). Levels matched to build 41 within 1 dB (THUD −1.8 at the limiter).
+- PUNCH and TIGHT are the default snare and clap. CLASSIC, 909, 808, BREAK and CRUSH snares and CLASSIC, 909, 808 and BIG
+  claps are hidden from the pickers (RIM and SNAP stay, under OTHER). A project from before build 42 still on the old
+  default CLASSIC moves to PUNCH / TIGHT; any other older voice keeps playing and the SOUND sheet says it is an older one.
+- **AUTO-LINE-01.** TB STEP has AUTO (on by default, beside LIVE). After every note, TIE or REST he writes, the rest of the
+  bar is re-written the way FINISH IT would from the notes so far (8-step motifs, the main note on the downbeats, octave
+  jumps that slide, a turnaround at the end) and the loop plays the whole line, so the first note already gives a finished
+  acid line and each note steers it. Suggested steps show dim in the step grid and the line view. Playing the dim note that
+  is there keeps the idea (with its accent and slide); a different note changes only what comes after; notes he wrote are
+  never rewritten; what he plays past counts as his. NEW IDEA (where FINISH IT was) gives another suggestion for the same
+  notes (LOOP / ROLL / SPACE, in the order he keeps them most); the same notes always give the same suggestion, so BACK and
+  re-playing a note brings an idea back. It only fills an open bar (after CLEAR, or past the last note): editing a line that
+  is already there never rewrites it. AUTO off leaves the line as it is. Works from the MPC keys the same way.
+- tests/test_auto_line.py (in tests/test_reactive.sh) drives the real app: the suggestion after one note, same notes same
+  idea, accepting a suggestion, his notes untouched, NEW IDEA, AUTO off, existing lines left alone, TB 1 / TB 2 apart, the
+  snare/clap defaults and the pre-42 migration.

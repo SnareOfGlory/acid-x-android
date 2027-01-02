@@ -27,33 +27,33 @@ globalThis.ACID_DRUM_MODELS={
     {id:'fakedrop',name:'FAKEDROP',grp:'HARD',desc:'Rawstyle punch, bright square tail (G)',hide:1},
     {id:'gabber',name:'GABBER',grp:'HARD',desc:'Fuzzy, dark overdriven 909',hide:1},
     {id:'hardcore',name:'HARDCORE',grp:'HARD',desc:'Short, high, fast distorted kick',hide:1}],
-  snare:[
-    {id:'classic',name:'CLASSIC',desc:'Two heads, wires and crack'},
-    {id:'909',name:'909',desc:'Bright noise over two tones'},
-    {id:'808',name:'808',desc:'Tonal body, short snap'},
-    {id:'rim',name:'RIM',desc:'Rimshot click'},
-    {id:'break',name:'BREAK',desc:'Fat break snare'},
-    {id:'crush',name:'CRUSH',desc:'Lo-fi crushed snare'},
-    {id:'slam',name:'SLAM',grp:'HARD',desc:'Clipped, thick body, noise held then cut'},
-    {id:'hard',name:'HARD',grp:'HARD',desc:'Crack, short body, bright held noise'},
-    {id:'punch',name:'PUNCH',grp:'HARD',desc:'Dark, low thump, short'},
-    {id:'thud',name:'THUD',grp:'HARD',desc:'Low knock, dark and short'}],
+  snare:[   // SC-RESYNTH-01 (build 42): the four resynthesized from his TKNVLT snares first; the old voices hidden (songs using them still play them)
+    {id:'punch',name:'PUNCH',grp:'HARD TECHNO',desc:'Dark, low thump, short'},
+    {id:'slam',name:'SLAM',grp:'HARD TECHNO',desc:'Clipped, thick body, noise held then cut'},
+    {id:'hard',name:'HARD',grp:'HARD TECHNO',desc:'Crack, short body, bright held noise'},
+    {id:'thud',name:'THUD',grp:'HARD TECHNO',desc:'Low knock, dark and short'},
+    {id:'rim',name:'RIM',grp:'OTHER',desc:'Rimshot click'},
+    {id:'classic',name:'CLASSIC',desc:'Two heads, wires and crack',hide:1},
+    {id:'909',name:'909',desc:'Bright noise over two tones',hide:1},
+    {id:'808',name:'808',desc:'Tonal body, short snap',hide:1},
+    {id:'break',name:'BREAK',desc:'Fat break snare',hide:1},
+    {id:'crush',name:'CRUSH',desc:'Lo-fi crushed snare',hide:1}],
   hat:[
     {id:'classic',name:'CLASSIC',desc:'Six-tone metal'},
     {id:'909',name:'909',desc:'Crisp, bright sizzle'},
     {id:'tick',name:'TICK',desc:'Tight noise tick'},
     {id:'ring',name:'RING',desc:'Clangy ring-mod metal'},
     {id:'shaker',name:'SHAKER',desc:'Soft shaker'}],
-  clap:[
-    {id:'classic',name:'CLASSIC',desc:'Four hands and a short room'},
-    {id:'909',name:'909',desc:'Wide clap with a tail'},
-    {id:'808',name:'808',desc:'Tight, pinched clap'},
-    {id:'snap',name:'SNAP',desc:'Finger snap'},
-    {id:'big',name:'BIG',desc:'Layered rave clap'},
-    {id:'rave',name:'RAVE',grp:'HARD',desc:'Dense buzzing mids, cut short'},
-    {id:'hands',name:'HANDS',grp:'HARD',desc:'Four clear hands, natural tail'},
-    {id:'tight',name:'TIGHT',grp:'HARD',desc:'Quick hands, short'},
-    {id:'slap',name:'SLAP',grp:'HARD',desc:'Wide, dense, cut short'}]
+  clap:[   // SC-RESYNTH-01: the four resynthesized from his TKNVLT claps first; the old voices hidden
+    {id:'tight',name:'TIGHT',grp:'HARD TECHNO',desc:'Quick hands, short'},
+    {id:'rave',name:'RAVE',grp:'HARD TECHNO',desc:'Dense buzzing mids, cut short'},
+    {id:'hands',name:'HANDS',grp:'HARD TECHNO',desc:'Four clear hands, natural tail'},
+    {id:'slap',name:'SLAP',grp:'HARD TECHNO',desc:'Wide, dense, cut short'},
+    {id:'snap',name:'SNAP',grp:'OTHER',desc:'Finger snap'},
+    {id:'classic',name:'CLASSIC',desc:'Four hands and a short room',hide:1},
+    {id:'909',name:'909',desc:'Wide clap with a tail',hide:1},
+    {id:'808',name:'808',desc:'Tight, pinched clap',hide:1},
+    {id:'big',name:'BIG',desc:'Layered rave clap',hide:1}]
 };
 globalThis.acidDrumModel=(type,p)=>{const L=globalThis.ACID_DRUM_MODELS[type];let id=p?.[type]?.model;if(type==='kick'&&globalThis.ACID_KICK_FORGE?.OLD[id])id=ACID_KICK_FORGE.OLD[id];return L&&L.some(m=>m.id===id)?id:'classic';};
 /* Synthesizes one hit of a non-CLASSIC model into `bus`. Returns the time the hit has fully ended. */

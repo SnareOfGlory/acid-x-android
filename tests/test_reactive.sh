@@ -68,3 +68,4 @@ PY
 
 # TRACE MIX-FLOW: reuse the built engine and bundle for mixer and gain regressions.
 python3 tests/test_mix_flow.py "$headless" "$work/js"
+python3 tests/test_auto_line.py "$headless" "$work/js"

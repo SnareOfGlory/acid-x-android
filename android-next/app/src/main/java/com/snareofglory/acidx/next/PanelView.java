@@ -437,16 +437,17 @@ final class PanelView extends View {
             JSONObject s = cells.optJSONObject(i);
             if (s == null) continue;
             float l = rc.left + (i % wrap) * cw + g, t = rc.top + (i / wrap) * ch + g, r = l + cw - 2 * g, b = t + ch - 2 * g;
-            boolean on = s.optBoolean("on"), off = s.optBoolean("off");
-            fill.setColor(off ? 0xFF0F0F12 : on ? Ui.alpha(hue, .30f) : 0xFF19191E);
+            boolean on = s.optBoolean("on"), off = s.optBoolean("off"), ghost = s.optBoolean("ghost");   // ghost: AUTO-LINE-01 suggestion
+            fill.setColor(off ? 0xFF0F0F12 : ghost ? Ui.alpha(hue, .11f) : on ? Ui.alpha(hue, .30f) : 0xFF19191E);
             Ui.round(c, l, t, r, b, Ui.dp(3), fill);
+            if (ghost && !off) { line.setColor(Ui.alpha(hue, .35f)); Ui.round(c, l + Ui.dp(.5f), t + Ui.dp(.5f), r - Ui.dp(.5f), b - Ui.dp(.5f), Ui.dp(3), line); }
             if (i == play) { fill.setColor(0x66FFFFFF); Ui.round(c, l, t, r, b, Ui.dp(3), fill); }
             if (s.optBoolean("cur")) { line.setColor(Ui.ACID); line.setStrokeWidth(Ui.dp(2)); Ui.round(c, l, t, r, b, Ui.dp(3), line); line.setStrokeWidth(Ui.dp(1)); }
             if (s.optBoolean("acc")) { fill.setColor(0xFFFFFFFF); c.drawCircle(r - Ui.dp(4), t + Ui.dp(4), Ui.dp(2f), fill); }
             if (s.optBoolean("sld")) { fill.setColor(0xFFB98CFF); c.drawRect(l + Ui.dp(2), b - Ui.dp(3), r - Ui.dp(2), b - Ui.dp(1), fill); }
             String tx = s.optString("text");
             if (!tx.isEmpty()) {
-                txt.setColor(off ? Ui.TEXT3 : on ? Ui.TEXT : s.optBoolean("dim") ? Ui.TEXT3 : Ui.TEXT2);
+                txt.setColor(off ? Ui.TEXT3 : ghost ? Ui.alpha(Ui.TEXT, .5f) : on ? Ui.TEXT : s.optBoolean("dim") ? Ui.TEXT3 : Ui.TEXT2);
                 fit(txt, tx, r - l - Ui.dp(2), 9f);
                 Ui.center(c, tx, (l + r) / 2f, (t + b) / 2f, txt);
             }
@@ -475,16 +476,16 @@ final class PanelView extends View {
         for (int i = 0; i < n; i++) {
             JSONArray q = pts.optJSONArray(i);
             if (q == null) continue;
-            boolean acc = q.optInt(1) == 1, sld = q.optInt(2) == 1, tie = q.optInt(3) == 1, past = i >= last;
+            boolean acc = q.optInt(1) == 1, sld = q.optInt(2) == 1, tie = q.optInt(3) == 1, past = i >= last, ghost = q.optInt(4) == 1;   // ghost: AUTO-LINE-01
             float y = yOf(q.optDouble(0), lo, hi, top, bot), l = rc.left + i * cw + (tie ? -Ui.dp(1.5f) : Ui.dp(1.5f)), r = rc.left + (i + 1) * cw - Ui.dp(1.5f);
             float h = acc ? Ui.dp(3.2f) : Ui.dp(2f);
-            fill.setColor(past ? Ui.alpha(hue, .22f) : acc ? 0xFFFFFFFF : hue);
+            fill.setColor(past ? Ui.alpha(hue, .22f) : ghost ? Ui.alpha(acc ? 0xFFFFFFFF : hue, .42f) : acc ? 0xFFFFFFFF : hue);
             c.drawRect(l, y - h, r, y + h, fill);
             if (sld && i + 1 < n) {
                 JSONArray q2 = pts.optJSONArray(i + 1);
                 if (q2 != null) {
                     float y2 = yOf(q2.optDouble(0), lo, hi, top, bot);
-                    line.setColor(past ? 0x55B98CFF : 0xFFB98CFF); line.setStrokeWidth(Ui.dp(2.2f));
+                    line.setColor(past || ghost ? 0x55B98CFF : 0xFFB98CFF); line.setStrokeWidth(Ui.dp(2.2f));
                     c.drawLine(r - Ui.dp(3), y, r + Ui.dp(4), y2, line); line.setStrokeWidth(Ui.dp(1));
                 }
             }

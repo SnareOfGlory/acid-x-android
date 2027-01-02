@@ -208,8 +208,8 @@
       for (let k = 0; k < Math.ceil(ms.length / 3); k++) rows.push(44);
       r += Math.ceil(ms.length / 3);
     }
-    const m = L.find(x => x.id === cur) || L[0];
-    if (m) { items.push(T([0, r, 8, 1], m.name + ' · ' + m.desc + '. TONE, DECAY and PITCH on the lane still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); }
+    const m = (ACID_DRUM_MODELS[t] || []).find(x => x.id === cur) || L[0];   // SC-RESYNTH-01: a song on an older (hidden) voice still says which
+    if (m) { items.push(T([0, r, 8, 1], m.name + (m.hide ? ' (older sound, still playing)' : '') + ' · ' + m.desc + '. TONE, DECAY and PITCH on the lane still shape it.', { size: 9.5, hue: '#ffffff', wrap: true })); }
     items.push(B([8, r, 4, 1], 'USE A SAMPLE', '@pick:sample:' + t, { style: 'chip' })); rows.push(48);
     return { cols: 12, rows, items };
   }
@@ -307,7 +307,8 @@
   // the app's five acid lines, measured: how busy (d), accents (ar), slides into a next note (sr), octave jumps (oj),
   // same note again (rep); ties are rare
   const ACID_DEF = { d: .72, ar: .51, sr: .55, oj: .27, rep: .25, tie: .06 };
-  const HELP = { takes: null, pick: 0, kind: '', orig: null, live: ls('acidx.nlive', '1') !== '0', groove: -1, sig: null };
+  const HELP = { takes: null, pick: 0, kind: '', orig: null, live: ls('acidx.nlive', '1') !== '0', groove: -1, sig: null,
+    auto: ls('acidx.nauto', '1') !== '0', mine: new Set(), ghost: new Set(), alane: null, idea: 0 };   // AUTO-LINE-01
   { const g = parseInt(ls('acidx.ngroove', '-1'), 10); HELP.groove = g >= 0 && g < GROOVES.length ? g : -1; }
   const gAt = (g, i) => { const k = i % 16; return { on: g[1][k] === '1', a: g[2][k] === '1', s: g[3][k] === '1' }; };
   const empty = () => ({ ...C.createEmptyStep() });
@@ -390,9 +391,9 @@
     roll: { name: 'ROLL', per: 16, mod: P => ({ d: Math.max(.95, P.d), ar: P.ar, sr: Math.min(.9, P.sr * 1.2), oj: Math.min(.5, P.oj * 1.8), tie: .03, rep: P.rep * .8 }) },
     space: { name: 'SPACE', per: 16, mod: P => ({ d: Math.min(.5, P.d * .7), ar: Math.min(.8, P.ar * 1.3), sr: P.sr, oj: P.oj, tie: .2, rep: P.rep + .25 }) }
   };
-  function finishTake(lane, len, keepTo, style) {
+  function finishTake(lane, len, keepTo, style, minPer) {   // minPer: AUTO-LINE-01 asks for 8-step motifs (a 4-step loop from one note repeats too much)
     const P = profile(), S = { ...STYLES[style].mod(P), g: HELP.groove >= 0 ? GROOVES[HELP.groove] : null }, info = seedInfo(lane, keepTo), out = lane.map(x => ({ ...x }));
-    const per = Math.min(len, Math.max(STYLES[style].per, keepTo <= 4 ? 4 : keepTo <= 8 ? 8 : 16));
+    const per = Math.min(len, Math.max(STYLES[style].per, minPer || 0, keepTo <= 4 ? 4 : keepTo <= 8 ? 8 : 16));
     for (let i = keepTo; i < per; i++) out[i] = fresh(i, out[i - 1], info, S);
     for (let i = Math.max(per, keepTo); i < len; i++) {
       let x = { ...out[i % per] };
@@ -402,7 +403,7 @@
     }
     if (S.g) for (let i = keepTo; i < len; i++) { const ga = gAt(S.g, i); if (!ga.on) out[i] = empty(); else if (!(out[i] && out[i].on)) out[i] = fresh(i, out[i - 1], info, S); else { out[i].t = false; out[i].a = ga.a; } }
     fixTies(out, keepTo, len); slidePass(out, Math.max(0, keepTo - 1), len, S.sr, S.g);
-    if (out.slice(0, len).filter(isStart).length < 3) return finishTake(lane, len, keepTo, style);
+    if (out.slice(0, len).filter(isStart).length < 3) return finishTake(lane, len, keepTo, style, minPer);
     return out;
   }
   function acidifyTake(lane, len, lvl) {
@@ -422,6 +423,42 @@
     return out;
   }
   function takeOrder() { const st = profile().style || {}; return ['loop', 'roll', 'space'].sort((a, b) => (st[b] || 0) - (st[a] || 0)); }
+
+  // ---------------- AUTO-LINE-01 (build 42): the line finishes itself while he writes ----------------
+  // Every note (or TIE / REST) written on STEP re-writes the rest of the bar after it, the way FINISH IT would from the notes so
+  // far, and the loop plays the whole line: he hears a finished acid line from the first note on and steers it note by note.
+  // The suggested steps show dim. Playing the dim note that's there keeps the idea (its accent and slide too); a different note
+  // changes everything after it. Steps he wrote himself are never rewritten. NEW IDEA = another suggestion for the same notes
+  // (LOOP / ROLL / SPACE, in the order he keeps them most). AUTO off: the line stays as it is, suggestion included.
+  // The same notes give the same suggestion (seeded by the notes), so going BACK and re-playing a note brings the idea back.
+  // It only fills an open bar: after CLEAR, or past the last note. Editing a line that's already there never rewrites it.
+  function seeded(seed, fn) {
+    const R = Math.random; let a = seed >>> 0;
+    Math.random = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    try { return fn(); } finally { Math.random = R; }
+  }
+  function autoLane() { const lane = tbEnsure()[tbL()]; if (HELP.alane !== lane) { HELP.alane = lane; HELP.mine = new Set(); HELP.ghost = new Set(); } return lane; }
+  function autoGhost(i) { return HELP.auto && !HELP.takes && HELP.alane === tbPattern()[tbL()] && HELP.ghost.has(i) && i < stepLen(); }
+  function autoStyle() { return takeOrder()[HELP.idea % 3]; }
+  function autoFill(from) {   // re-suggests every step from `from` on that he didn't write, from the line before `from`
+    if (!HELP.auto) return false;
+    const lane = autoLane(), len = stepLen();
+    if (from == null || from < 1 || from >= len || !lane.slice(0, from).some(isStart)) return false;
+    for (let k = from; k < len; k++) if (lane[k] && lane[k].on && !HELP.mine.has(k) && !HELP.ghost.has(k)) return false;   // notes already there (a line he's editing): left alone
+    const pre = lane.map((x, k) => k < from ? { ...x } : empty());
+    let h = 0x811C9DC5; const sig = JSON.stringify(pre.slice(0, from).map(x => x && x.on ? [x.n, x.t ? 1 : 0, x.a ? 1 : 0, x.s ? 1 : 0] : 0)) + '|' + len + '|' + HELP.groove;
+    for (let k = 0; k < sig.length; k++) h = Math.imul(h ^ sig.charCodeAt(k), 0x01000193);
+    const out = seeded(h ^ Math.imul(HELP.idea + 1, 0x9E3779B1), () => finishTake(pre, len, from, autoStyle(), 8));
+    for (let k = from; k < len; k++) if (!HELP.mine.has(k)) { lane[k] = { ...out[k] }; HELP.ghost.add(k); }
+    fixTies(lane, from, len);
+    return true;
+  }
+  function autoWrote(i, regen) {   // step i is his now; re-suggest what comes after it
+    if (!HELP.auto) return; autoLane(); HELP.mine.add(i); HELP.ghost.delete(i);
+    for (const k of [...HELP.ghost]) if (k < i) { HELP.ghost.delete(k); HELP.mine.add(k); }   // what he played past, he kept
+    if (regen) autoFill(i + 1);
+  }
+  function autoReset(allMine) { const lane = autoLane(); HELP.ghost = new Set(); HELP.mine = new Set(); if (allMine) for (let k = 0; k < C.NS; k++) HELP.mine.add(k); return lane; }
   function helpSettle() { if (HELP.takes) { const t = HELP.takes[HELP.pick]; learnAdd(tbPattern()[tbL()], stepLen(), t && t.style); HELP.takes = null; } }
   function helpShow(k) {
     const lane = tbEnsure()[tbL()], t = HELP.takes[k]; HELP.pick = k;
@@ -430,7 +467,7 @@
   }
   function lineItem(r, lane, len, L) {
     const pts = [], ns = [];
-    for (let i = 0; i < C.NS; i++) { const x = lane[i]; if (x && x.on) { pts.push([x.n, x.a && !x.t ? 1 : 0, x.s ? 1 : 0, x.t ? 1 : 0]); if (i < len) ns.push(x.n); } else pts.push(null); }
+    for (let i = 0; i < C.NS; i++) { const x = lane[i]; if (x && x.on) { pts.push([x.n, x.a && !x.t ? 1 : 0, x.s ? 1 : 0, x.t ? 1 : 0, autoGhost(i) ? 1 : 0]); if (i < len) ns.push(x.n); } else pts.push(null); }
     const lo = ns.length ? Math.min(...ns) - 2 : -12, hi = ns.length ? Math.max(...ns) + 2 : 12;
     return { t: 'line', r, pts, lo, hi: Math.max(hi, lo + 14), cur: (TB.scur || 0) % len, last: len, ph: L, hue: hue(L), tap: 'NATIVE.stepCur({i})',
       label: ns.length ? noteName(Math.min(...ns)) + ' – ' + noteName(Math.max(...ns)) : 'THE LINE SHOWS UP HERE' };
@@ -443,10 +480,12 @@
       return;
     }
     const g = HELP.groove >= 0 ? GROOVES[HELP.groove][0] : 'OFF';
-    items.push(B([0, row, 4.5, 1], 'GROOVE ' + g, 'NATIVE.helpGroove()', { hold: 'NATIVE.helpGrooveOff()', on: HELP.groove >= 0, sub: HELP.groove >= 0 ? 'tap = next · hold = off' : 'rhythm first', style: 'chip', hue: ACID }));
-    items.push(B([4.5, row, 2.3, 1], 'LIVE', 'NATIVE.helpLive()', { on: HELP.live, sub: HELP.live ? 'loop runs' : 'off', style: 'chip', hue: ACID }));
-    items.push(B([6.8, row, 4.6, 1], 'FINISH IT', 'NATIVE.helpFinish()', { sub: 'writes the rest', style: 'chip', hue: YEL }));
-    items.push(B([11.4, row, 4.6, 1], 'ACID-IFY', 'NATIVE.helpAcidify()', { sub: 'keeps your notes', style: 'chip', hue: '#b98cff' }));
+    items.push(B([0, row, 3.6, 1], 'GROOVE ' + g, 'NATIVE.helpGroove()', { hold: 'NATIVE.helpGrooveOff()', on: HELP.groove >= 0, sub: HELP.groove >= 0 ? 'hold = off' : 'rhythm first', style: 'chip', hue: ACID }));
+    items.push(B([3.6, row, 2.2, 1], 'LIVE', 'NATIVE.helpLive()', { on: HELP.live, sub: HELP.live ? 'loop runs' : 'off', style: 'chip', hue: ACID }));
+    items.push(B([5.8, row, 3, 1], 'AUTO', 'NATIVE.helpAuto()', { on: HELP.auto, sub: HELP.auto ? 'finishes it' : 'off', style: 'chip', hue: YEL }));   // AUTO-LINE-01
+    if (HELP.auto) items.push(B([8.8, row, 3.6, 1], 'NEW IDEA', 'NATIVE.helpIdea()', { sub: HELP.ghost.size ? STYLES[autoStyle()].name : 'after a note', style: 'chip', hue: YEL }));
+    else items.push(B([8.8, row, 3.6, 1], 'FINISH IT', 'NATIVE.helpFinish()', { sub: '3 takes', style: 'chip', hue: YEL }));
+    items.push(B([12.4, row, 3.6, 1], 'ACID-IFY', 'NATIVE.helpAcidify()', { sub: 'keeps notes', style: 'chip', hue: '#b98cff' }));
   }
 
   // ---------------- TB: TB-03 style programming ----------------
@@ -471,7 +510,7 @@
     // the pattern as it plays: 32 steps
     const lastStep = APP.state.params.engine.poly[L] || patStepCount(p);
     const gv = mode === 'step' && HELP.groove >= 0 ? GROOVES[HELP.groove] : null;
-    items.push({ t: 'cells', r: [0, 3, 16, 2], wrap: 16, ph: L, tap: mode === 'step' ? 'NATIVE.stepCur({i})' : 'NATIVE.tbTimeCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const s = lane[i], t = tbv.time[i], slot = gv && !(s && s.on) && gAt(gv, i).on; return { dim: !!slot, text: t === 'note' && s && s.on ? noteName(s.n) : t === 'tie' && s && s.on ? '—' : slot ? '○' : '·', on: !!(s && s.on), acc: !!(s && s.on && s.a), sld: !!(s && s.on && s.s), cur: mode === 'time' ? TB.tcur === i : mode === 'step' && (TB.scur || 0) % lastStep === i, off: i >= lastStep }; }) });
+    items.push({ t: 'cells', r: [0, 3, 16, 2], wrap: 16, ph: L, tap: mode === 'step' ? 'NATIVE.stepCur({i})' : 'NATIVE.tbTimeCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const s = lane[i], t = tbv.time[i], slot = gv && !(s && s.on) && gAt(gv, i).on; return { dim: !!slot, ghost: mode === 'step' && !!(s && s.on) && autoGhost(i), text: t === 'note' && s && s.on ? noteName(s.n) : t === 'tie' && s && s.on ? '—' : slot ? '○' : '·', on: !!(s && s.on), acc: !!(s && s.on && s.a), sld: !!(s && s.on && s.s), cur: mode === 'time' ? TB.tcur === i : mode === 'step' && (TB.scur || 0) % lastStep === i, off: i >= lastStep }; }) });
     if (mode === 'step') { items.push(lineItem([0, 5, 16, 1], lane, lastStep, L)); helpRow(items, 7, lastStep); }
     if (mode === 'pitch') {
       items.push({ t: 'cells', r: [0, 5, 16, 1], wrap: 16, tap: 'NATIVE.tbPitchCur({i})', cells: Array.from({ length: C.NS }, (_, i) => { const e = tbv.pitch[i]; return { text: e ? noteName(e.n) : '', on: !!e, acc: !!(e && e.a), sld: !!(e && e.s), cur: TB.pcur === i, dim: !e, off: i > Math.max(tbv.pitch.length, TB.pcur) }; }) });
@@ -509,7 +548,7 @@
     const notes = tbv.time.filter(t => t === 'note').length;
     const lp = profile(), learned = lp.n ? ' Learned from ' + lp.n + ' of your line' + (lp.n === 1 ? '' : 's') + '.' : '';
     const hint = mode === 'step' ? (HELP.takes ? 'TAKE ' + (HELP.pick + 1) + ' of 3 (' + HELP.kind + '): tap TAKE 1-3 to hear each one, KEEP the one you like, BACK for your line as it was. Any key keeps it too.' + learned
-      : 'STEP ' + ((TB.scur || 0) % lastStep + 1) + ': tap a key to write that note here and move on' + (HELP.groove >= 0 ? ' (GROOVE ' + GROOVES[HELP.groove][0] + ': the keys fill its ○ steps, with its accents and slides)' : '') + '. ACCENT, SLIDE, UP, DOWN change the note you just wrote; TIE holds it, REST leaves a step empty. FINISH IT writes the rest of the bar from your first notes; ACID-IFY adds accents, slides and octave jumps.' + learned)
+      : 'STEP ' + ((TB.scur || 0) % lastStep + 1) + ': tap a key to write that note here and move on' + (HELP.groove >= 0 ? ' (GROOVE ' + GROOVES[HELP.groove][0] + ': the keys fill its ○ steps, with its accents and slides)' : '') + '. ' + (HELP.auto ? 'AUTO finishes the rest of the bar as you write (dim) and the loop plays it: play the dim note to keep the idea, another note changes what comes after, NEW IDEA for another. It only fills an open bar (CLEAR twice for a new line).' : 'ACCENT, SLIDE, UP, DOWN change the note you just wrote; TIE holds it, REST leaves a step empty. FINISH IT writes the rest of the bar from your first notes; ACID-IFY adds accents, slides and octave jumps.' + learned))
       : mode === 'trans' ? 'TRANS: tap a key to play the whole line in that key (C = as written). While running it changes on the next bar.'
       : mode === 'pitch' ? (TB.pcur >= tbv.pitch.length ? 'Next: note ' + (tbv.pitch.length + 1) + '. ' : 'Replacing note ' + (TB.pcur + 1) + ' of ' + tbv.pitch.length + '. ') + 'Play notes in order; ACCENT, SLIDE, UP and DOWN change the note you just played. Then TIME.'
         : 'Step ' + (TB.tcur + 1) + '. ' + notes + ' NOTE step' + (notes === 1 ? '' : 's') + ' use ' + tbv.pitch.length + ' note' + (tbv.pitch.length === 1 ? '' : 's') + (tbv.pitch.length && notes > tbv.pitch.length ? ' (they repeat)' : '') + '. Tap a step to jump to it.';
@@ -593,10 +632,13 @@
       let i = (TB.scur || 0) % len;
       if (g && !gAt(g, i).on) { const j = grooveNext(i, len); for (let k = i; k !== j; k = (k + 1) % len) lane[k] = empty(); i = j; }   // GROOVE: on its next step
       if (slide && prev && prev.on) stepGroupEnd(prev).s = true;
+      const gh = autoGhost(i) && isStart(lane[i]) ? { ...lane[i] } : null;   // AUTO-LINE-01: the suggested note that was here
       lane[i] = { ...C.createEmptyStep(), on: true, n, a: !!a || !!(g && gAt(g, i).a), gate: 60 }; stepNote(lane[i], n);
+      const took = !!(gh && gh.n === lane[i].n); if (took) { lane[i].a = lane[i].a || !!gh.a; lane[i].s = !!gh.s; }   // played the suggestion: the idea carries on
       let nx = (i + 1) % len;
       if (g) { nx = grooveNext(i, len); for (let k = (i + 1) % len; k !== nx; k = (k + 1) % len) lane[k] = empty(); }   // its rests stay rests
       if (g && gAt(g, i).s) stepGroupEnd(lane[i]).s = true;                      // the groove's slide: glide into the next note
+      autoWrote(i, !took);
       TB.slast = i; TB.scur = nx; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; tbAudition(n, !!lane[i].a); stepTouch(); liveStart();
       return i;
     },
@@ -614,7 +656,7 @@
       if (!lane.slice(0, Math.max(0, keepTo)).some(isStart)) return toast('PLAY 2-6 NOTES FIRST, THEN FINISH IT');
       let note = '';
       if (keepTo >= len) { keepTo = Math.floor(len / 2); note = ' (LINE WAS FULL: NEW SECOND HALF)'; }
-      HELP.orig = lane.map(x => ({ ...x })); HELP.kind = 'FINISH IT';
+      HELP.orig = lane.map(x => ({ ...x })); HELP.kind = 'FINISH IT'; HELP.ghost = new Set();
       HELP.takes = takeOrder().map(st => ({ style: st, name: STYLES[st].name, lane: finishTake(HELP.orig, len, keepTo, st) }));
       helpShow(0); toast('3 TAKES FROM YOUR FIRST ' + keepTo + ' STEPS' + note);
     },
@@ -622,16 +664,31 @@
       hap(14); helpSettle();
       const lane = tbEnsure()[tbL()], len = stepLen();
       if (lane.slice(0, len).filter(isStart).length < 2) return toast('WRITE A FEW NOTES FIRST');
-      HELP.orig = lane.map(x => ({ ...x })); HELP.kind = 'ACID-IFY';
+      HELP.orig = lane.map(x => ({ ...x })); HELP.kind = 'ACID-IFY'; HELP.ghost = new Set();
       HELP.takes = [['LIGHT', .8], ['MORE', 1.05], ['HEAVY', 1.3]].map(([nm, l]) => ({ style: null, name: nm, lane: acidifyTake(HELP.orig, len, l) }));
       helpShow(0); toast('3 TAKES: SAME NOTES, MORE ACID');
     },
     helpTake(k) { hap(); if (HELP.takes && HELP.takes[k]) helpShow(k); },
-    helpKeep() { hap(14); if (!HELP.takes) return; const t = HELP.takes[HELP.pick]; learnAdd(tbPattern()[tbL()], stepLen(), t && t.style); HELP.takes = null; commit(false); toast('KEPT'); },
+    helpKeep() { hap(14); if (!HELP.takes) return; const t = HELP.takes[HELP.pick]; learnAdd(tbPattern()[tbL()], stepLen(), t && t.style); HELP.takes = null; autoReset(true); commit(false); toast('KEPT'); },
     helpBack() { hap(); if (!HELP.takes) return; const lane = tbEnsure()[tbL()]; for (let i = 0; i < C.NS; i++) lane[i] = { ...HELP.orig[i] }; HELP.takes = null; stepTouch(); toast('BACK TO YOUR LINE'); },
+    // AUTO-LINE-01
+    helpAuto() {
+      hap(); helpSettle(); HELP.auto = !HELP.auto; lset('acidx.nauto', HELP.auto ? '1' : '0');
+      if (!HELP.auto) { HELP.ghost = new Set(); return toast('AUTO OFF: THE LINE STAYS AS IT IS'); }
+      const lane = autoReset(false), len = stepLen(), cur = (TB.scur || 0) % len;
+      for (let k = 0; k < cur; k++) HELP.mine.add(k);
+      if (autoFill(cur)) { stepTouch(); liveStart(); toast('AUTO: THE REST OF THE BAR IS A SUGGESTION (DIM). KEEP WRITING TO STEER IT'); }
+      else toast('AUTO: PLAY A NOTE AND IT WRITES THE REST OF THE BAR');
+    },
+    helpIdea() {
+      hap(14); if (!HELP.auto) return;
+      const lane = autoLane(), len = stepLen(); let from = -1; for (let k = 0; k < len; k++) if (HELP.ghost.has(k)) { from = k; break; }
+      if (from < 1) return toast('PLAY A NOTE FIRST: THE IDEA STARTS AFTER IT');
+      HELP.idea++; if (autoFill(from)) { stepTouch(); liveStart(); toast('IDEA: ' + STYLES[autoStyle()].name); }
+    },
     stepMod(kind) {
       helpSettle(); hap(); const s = stepLast();
-      if (kind === 'up' || kind === 'down') { TB.oct = clamp(TB.oct + (kind === 'up' ? 1 : -1), -1, 1); if (s) { stepNote(s, clamp(s.n + (kind === 'up' ? 12 : -12), -36, 36)); tbAudition(s.n, s.a); stepTouch(); } return; }
+      if (kind === 'up' || kind === 'down') { TB.oct = clamp(TB.oct + (kind === 'up' ? 1 : -1), -1, 1); if (s) { stepNote(s, clamp(s.n + (kind === 'up' ? 12 : -12), -36, 36)); if (HELP.mine.has(TB.slast)) autoFill(TB.slast + 1); tbAudition(s.n, s.a); stepTouch(); } return; }
       if (!s) return toast('PLAY A NOTE FIRST');
       if (kind === 'a') { s.a = !s.a; if (s.a) tbAudition(s.n, true); } else { const e = stepGroupEnd(s); e.s = !e.s; }
       stepTouch();
@@ -640,17 +697,17 @@
       helpSettle(); hap(); const lane = tbEnsure()[tbL()], len = stepLen(), i = (TB.scur || 0) % len, prev = i > 0 ? lane[i - 1] : null;
       if (!prev || !prev.on) return toast('TIE HOLDS THE NOTE BEFORE IT: WRITE A NOTE FIRST');
       const slid = !!prev.s; prev.s = false; lane[i] = { ...C.createEmptyStep(), on: true, n: prev.n, t: true, s: slid, gate: 60 };
-      TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
+      autoWrote(i, true); TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
     },
     stepRest() {
       helpSettle(); hap(); const lane = tbEnsure()[tbL()], len = stepLen(), i = (TB.scur || 0) % len;
       lane[i] = { ...C.createEmptyStep() }; for (let k = i + 1; k < C.NS && lane[k] && lane[k].on && lane[k].t; k++) lane[k] = { ...C.createEmptyStep() };
-      if (TB.slast === i) TB.slast = null; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
+      autoWrote(i, true); if (TB.slast === i) TB.slast = null; TB.scur = (i + 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; stepTouch();
     },
     stepBack() { hap(); const len = stepLen(); TB.scur = ((TB.scur || 0) % len + len - 1) % len; if (typeof MSTEP !== 'undefined') MSTEP.idx = TB.scur; },
     stepClear() {
       helpSettle(); hap(14); const now = performance.now(); if (now - (TB.clearArm || 0) > 2200) { TB.clearArm = now; toast('TAP CLEAR AGAIN TO EMPTY EVERY STEP'); return; }
-      TB.clearArm = 0; const lane = tbEnsure()[tbL()]; for (let k = 0; k < C.NS; k++) lane[k] = { ...C.createEmptyStep() };
+      TB.clearArm = 0; const lane = tbEnsure()[tbL()]; for (let k = 0; k < C.NS; k++) lane[k] = { ...C.createEmptyStep() }; autoReset(false);
       TB.scur = 0; TB.slast = null; if (typeof MSTEP !== 'undefined') MSTEP.idx = 0; stepTouch();
     },
     tbWave() { const s = tbSyn(); s.wave = s.wave === 'square' ? 'sawtooth' : 'square'; engine.updateParams && engine.updateParams(); commit(false); },
